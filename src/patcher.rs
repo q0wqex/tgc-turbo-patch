@@ -122,23 +122,32 @@ function reimplementProtocols() {
         if (!request.url.startsWith('https://tgc.el/')) {
             if (request.method === 'GET') {
                 const cacheFile = turboCachePathFor(request.url);
-                if (cacheFile && fs.existsSync(cacheFile)) {
-                    callback({
-                        statusCode: 200,
-                        headers: {
-                            'content-type': turboMimeFor(cacheFile),
-                            'access-control-allow-origin': '*'
-                        },
-                        data: fs.createReadStream(cacheFile)
-                    });
-                    return;
+                if (cacheFile) {
+                    try {
+                        const stat = fs.statSync(cacheFile);
+                        if (stat.isFile() && stat.size > 0) {
+                            callback({
+                                statusCode: 200,
+                                headers: {
+                                    'content-type': turboMimeFor(cacheFile),
+                                    'content-length': String(stat.size),
+                                    'access-control-allow-origin': '*'
+                                },
+                                data: fs.createReadStream(cacheFile)
+                            });
+                            return;
+                        }
+                    } catch (_) {}
                 }
 
                 https.get(request.url, { agent: turboHttpsAgent }, (resp) => {
                     const data = new PassThrough();
                     let tmpFile = null;
                     let fileStream = null;
-                    if (cacheFile && resp.statusCode === 200) {
+                    let writtenBytes = 0;
+                    const expectedLen = parseInt(resp.headers['content-length'] || '0', 10) || 0;
+                    const canCache = cacheFile && resp.statusCode === 200 && !resp.headers['content-encoding'];
+                    if (canCache) {
                         try {
                             fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
                             turboTmpSeq += 1;
@@ -155,16 +164,27 @@ function reimplementProtocols() {
 
                     resp.on('data', (chunk) => {
                         data.push(chunk);
-                        if (fileStream) fileStream.write(chunk);
+                        if (fileStream) {
+                            writtenBytes += chunk.length;
+                            fileStream.write(chunk);
+                        }
                     });
                     resp.on('end', () => {
                         data.push(null);
                         if (fileStream && tmpFile) {
                             const finalTmp = tmpFile;
+                            const isComplete =
+                                resp.complete &&
+                                writtenBytes > 0 &&
+                                (expectedLen === 0 || writtenBytes === expectedLen);
                             fileStream.end(() => {
-                                try {
-                                    fs.renameSync(finalTmp, cacheFile);
-                                } catch (e) {
+                                if (isComplete) {
+                                    try {
+                                        fs.renameSync(finalTmp, cacheFile);
+                                    } catch (e) {
+                                        try { fs.unlinkSync(finalTmp); } catch (_) {}
+                                    }
+                                } else {
                                     try { fs.unlinkSync(finalTmp); } catch (_) {}
                                 }
                             });

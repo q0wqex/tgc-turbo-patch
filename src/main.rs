@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn print_help() {
-    println!("tgc-turbo-patch v0.1.0 — Performance patch for Tortuga Game Club");
+    println!("tgc-turbo-patch v0.1.1 — Performance patch for Tortuga Game Club");
     println!();
     println!("USAGE:");
     println!("  tgc-turbo-patch [OPTIONS]");
@@ -104,7 +104,7 @@ fn main() {
         return;
     }
 
-    println!("=== tgc-turbo-patch v0.1.0 ===");
+    println!("=== tgc-turbo-patch v0.1.1 ===");
     println!("Target: {}", asar_path.display());
 
     // Always preserve unmodified original in app.asar.bak.

@@ -94,7 +94,7 @@ pub fn patch_ipc_controller(src: &str, opts: &PatchOptions) -> (String, usize) {
         let insert_at = pos + web_prefs_target.len();
         out.insert_str(
             insert_at,
-            "\n                backgroundThrottling: routerUrl === '',",
+            "\n                backgroundThrottling: routerUrl === '',\n                spellcheck: false,",
         );
         changes += 1;
     }
@@ -520,6 +520,9 @@ pub fn patch_index_html_slim(src: &str) -> (String, usize) {
 
 const PATCHED_REIMPLEMENT_PROTOCOLS: &str = r#"/* TGC_TURBO_PATCH_PROTO */
 const turboOs = require('os');
+if (!process.env.UV_THREADPOOL_SIZE) {
+    process.env.UV_THREADPOOL_SIZE = '16';
+}
 let turboHttp2 = null;
 try {
     turboHttp2 = require('http2');
@@ -530,10 +533,38 @@ const TURBO_AUTO_PRIO = __TURBO_AUTO_PRIO__;
 const TURBO_CDN_HOSTS = new Set(['cdn-sp.tortugasocial.com', 'cdn-s.tortuga.games']);
 const TURBO_DEAD_URLS = new Set(['https://content.foto.my.mail.ru/crossdomain.xml']);
 const TURBO_READ_HWM = 512 * 1024;
+function turboHwmFor(size) {
+    const n = Number(size);
+    if (!(n > 0)) return 64 * 1024;
+    return Math.max(4 * 1024, Math.min(TURBO_READ_HWM, n + 1));
+}
 const TURBO_SWR_CDN_MS = 24 * 60 * 60 * 1000;
 const TURBO_SWR_AVATAR_MS = 7 * 24 * 60 * 60 * 1000;
 const TURBO_MAX_BG_REVAL = 2;
 const TURBO_MAX_ENGINE_VERSIONS = 2;
+
+const TURBO_RAM_MAX_FILE = 64 * 1024;
+const TURBO_RAM_MAX_TOTAL = 48 * 1024 * 1024;
+const turboRam = new Map();
+let turboRamBytes = 0;
+
+function turboRamDrop(file) {
+    const b = turboRam.get(file);
+    if (b) {
+        turboRamBytes -= b.length;
+        turboRam.delete(file);
+    }
+}
+
+function turboRamPut(file, buf) {
+    turboRamDrop(file);
+    turboRam.set(file, buf);
+    turboRamBytes += buf.length;
+    while (turboRamBytes > TURBO_RAM_MAX_TOTAL && turboRam.size > 0) {
+        const oldest = turboRam.keys().next().value;
+        turboRamDrop(oldest);
+    }
+}
 
 const turboHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 16 });
 const turboH2Sessions = new Map();
@@ -673,6 +704,7 @@ function turboCmpVer(a, b) {
 function turboMaintenanceCleanup() {
     const root = turboGetCacheRoot();
     const families = new Map();
+    const md5Families = new Map();
 
     function walk(dir) {
         let entries;
@@ -691,6 +723,19 @@ function turboMaintenanceCleanup() {
                     try { fs.unlinkSync(full); } catch (_) {}
                     continue;
                 }
+                const m5 = ent.name.match(/^(.+)_([0-9a-f]{32})(\.[a-z0-9]+)$/i);
+                if (m5) {
+                    const key5 = path.join(dir, m5[1] + m5[3]).toLowerCase();
+                    let l5 = md5Families.get(key5);
+                    if (!l5) {
+                        l5 = [];
+                        md5Families.set(key5, l5);
+                    }
+                    let mt = 0;
+                    try { mt = fs.statSync(full).mtimeMs; } catch (_) {}
+                    l5.push({ mt: mt, full: full });
+                    continue;
+                }
                 const m = ent.name.match(/^(.+?)_(\d+\.\d+\.\d+)(\.[a-z0-9]+)$/i);
                 if (m) {
                     const key = path.join(dir, m[1] + m[3]).toLowerCase();
@@ -705,6 +750,22 @@ function turboMaintenanceCleanup() {
         }
     }
     walk(root);
+
+    md5Families.forEach((list) => {
+        if (list.length <= TURBO_MAX_ENGINE_VERSIONS) return;
+        list.sort((a, b) => b.mt - a.mt);
+        for (let i = TURBO_MAX_ENGINE_VERSIONS; i < list.length; i++) {
+            const oldFile = list[i].full;
+            try { fs.unlinkSync(oldFile); } catch (_) {}
+            turboRamDrop(oldFile);
+            if (turboCacheIndex) turboCacheIndex.delete(oldFile);
+            const rel = path.relative(root, oldFile).replace(/\\/g, '/');
+            if (turboMeta[rel]) {
+                delete turboMeta[rel];
+                turboMarkMetaDirty();
+            }
+        }
+    });
 
     families.forEach((list) => {
         if (list.length <= TURBO_MAX_ENGINE_VERSIONS) return;
@@ -783,8 +844,21 @@ function turboIsAvatarHost(host) {
         host.endsWith('.userapi.com') ||
         host.endsWith('.vkuserphoto.ru') ||
         host.endsWith('.mycdn.me') ||
+        host === 'filin.mail.ru' ||
         host.endsWith('.userapi.ru')
     );
+}
+
+function turboHashName(urlStr, ext) {
+    const h = require('crypto').createHash('sha1').update(urlStr).digest('hex');
+    return h.substr(0, 2) + '/' + h + (ext && /^\.[a-z0-9]{1,5}$/.test(ext) ? ext : '.jpg');
+}
+
+function turboIsQueryAvatar(host, lowerPath, search) {
+    if (!search || search.length < 8) return false;
+    if (host.endsWith('.mycdn.me') && lowerPath === '/i') return true;
+    if (host === 'filin.mail.ru' && lowerPath === '/pic') return true;
+    return false;
 }
 
 function turboHasSafeSegments(p) {
@@ -807,7 +881,6 @@ function turboClassifyCache(urlStr) {
         // CDN static assets (shared namespace between primary CDN and official mirror).
         if (TURBO_CDN_HOSTS.has(host)) {
             if (lower.indexOf('resourceversionstandalone.json') >= 0) return null;
-            if (lower.indexOf('crossdomain.xml') >= 0) return null;
             const okExt =
                 lower.endsWith('.swf') ||
                 lower.endsWith('.abz') ||
@@ -851,12 +924,37 @@ function turboClassifyCache(urlStr) {
                 lower.endsWith('.png') ||
                 lower.endsWith('.webp') ||
                 lower.endsWith('.gif');
-            if (!okImg) return null;
+            if (!okImg) {
+                if (turboIsQueryAvatar(host, lower, parsed.search)) {
+                    const hname = turboHashName(urlStr, '.jpg');
+                    return {
+                        file: path.join(turboGetCacheRoot(), '_avatars', hname),
+                        rel: '_avatars/' + hname, tier: 'swr', h2: false, swrMs: TURBO_SWR_AVATAR_MS, host: host
+                    };
+                }
+                return null;
+            }
             const parts = turboHasSafeSegments(p);
             if (!parts) return null;
-            const rel = '_avatars/' + host + '/' + parts.join('/');
+            const joined = parts.join('/');
+            if (joined.length > 120) {
+                const hname = turboHashName(urlStr, path.extname(lower));
+                return {
+                    file: path.join(turboGetCacheRoot(), '_avatars', hname),
+                    rel: '_avatars/' + hname, tier: 'swr', h2: false, swrMs: TURBO_SWR_AVATAR_MS, host: host
+                };
+            }
+            const rel = '_avatars/' + host + '/' + joined;
             const file = path.join(turboGetCacheRoot(), '_avatars', host, ...parts);
             return { file: file, rel: rel, tier: 'swr', h2: false, swrMs: TURBO_SWR_AVATAR_MS, host: host };
+        }
+
+        if (turboIsQueryAvatar(host, lower, parsed.search)) {
+            const hname = turboHashName(urlStr, '.jpg');
+            return {
+                file: path.join(turboGetCacheRoot(), '_avatars', hname),
+                rel: '_avatars/' + hname, tier: 'swr', h2: false, swrMs: TURBO_SWR_AVATAR_MS, host: host
+            };
         }
 
         return null;
@@ -900,7 +998,35 @@ function turboCopyRespHeaders(headers) {
 }
 
 function turboServeFromDisk(entry, size, callback) {
-    const stream = fs.createReadStream(entry.file, { highWaterMark: TURBO_READ_HWM });
+    const hdrs = {
+        'content-type': turboMimeFor(entry.file),
+        'content-length': String(size),
+        'access-control-allow-origin': '*'
+    };
+    const hot = turboRam.get(entry.file);
+    if (hot && hot.length === size) {
+        turboRam.delete(entry.file);
+        turboRam.set(entry.file, hot);
+        const mem = new PassThrough();
+        mem.end(hot);
+        callback({ statusCode: 200, headers: hdrs, data: mem });
+        return;
+    }
+    if (size > 0 && size <= TURBO_RAM_MAX_FILE) {
+        fs.readFile(entry.file, (err, buf) => {
+            if (err || buf.length !== size) {
+                if (turboCacheIndex) turboCacheIndex.delete(entry.file);
+                callback({ error: -6 });
+                return;
+            }
+            turboRamPut(entry.file, buf);
+            const mem = new PassThrough();
+            mem.end(buf);
+            callback({ statusCode: 200, headers: hdrs, data: mem });
+        });
+        return;
+    }
+    const stream = fs.createReadStream(entry.file, { highWaterMark: turboHwmFor(size) });
     stream.on('error', () => {
         if (turboCacheIndex) turboCacheIndex.delete(entry.file);
     });
@@ -1118,6 +1244,7 @@ function turboRunBackgroundHead(entry, urlStr) {
                     if (ok) {
                         try {
                             fs.renameSync(tmpFile, entry.file);
+                            turboRamDrop(entry.file);
                             if (turboCacheIndex) turboCacheIndex.set(entry.file, written);
                             turboUpdateMeta(entry, headers, written);
                         } catch (_) {
@@ -1205,6 +1332,7 @@ function turboStreamAndCache(entry, urlStr, reqHeaders, callback, fallbackSize) 
                     if (ok) {
                         try {
                             fs.renameSync(finalTmp, entry.file);
+                            turboRamDrop(entry.file);
                             if (turboCacheIndex) turboCacheIndex.set(entry.file, writtenBytes);
                             if (entry.tier !== 'immutable') {
                                 turboUpdateMeta(entry, respHeaders, writtenBytes);
@@ -1291,11 +1419,7 @@ function reimplementProtocols() {
                             } else {
                                 const fwdHeaders = turboFilterReqHeaders(request.headers, false, false);
                                 turboFetchHttps(request.url, fwdHeaders, (code, headers, body) => {
-                                    const data = new PassThrough();
-                                    body.on('data', (c) => data.push(c));
-                                    body.on('end', () => data.push(null));
-                                    body.on('error', () => data.push(null));
-                                    callback({ statusCode: code, headers: headers, data: data });
+                                    callback({ statusCode: code, headers: headers, data: body });
                                 }, (err) => callback({ error: err.code || -2 }));
                             }
                         });
@@ -1308,14 +1432,10 @@ function reimplementProtocols() {
                 // Non-cached GET: preserve request headers and reuse keep-alive agent.
                 const fwdHeaders = turboFilterReqHeaders(request.headers, false, false);
                 turboFetchHttps(request.url, fwdHeaders, (statusCode, respHeaders, body) => {
-                    const data = new PassThrough();
-                    body.on('data', (chunk) => data.push(chunk));
-                    body.on('end', () => data.push(null));
-                    body.on('error', () => data.push(null));
                     callback({
                         statusCode: statusCode,
                         headers: respHeaders,
-                        data: data
+                        data: body
                     });
                     if (statusCode >= 400) {
                         log.error(request.method + ' | ' + request.url + ' | Error: ' + statusCode);
@@ -1336,14 +1456,10 @@ function reimplementProtocols() {
                     agent: turboHttpsAgent
                 };
                 const req = https.request(options, (resp) => {
-                    const data = new PassThrough();
-                    resp.on('data', (chunk) => data.push(chunk));
-                    resp.on('end', () => data.push(null));
-                    resp.on('error', () => data.push(null));
                     callback({
                         statusCode: resp.statusCode,
                         headers: turboCopyRespHeaders(resp.headers),
-                        data: data
+                        data: resp
                     });
                     if (resp.statusCode >= 400) {
                         log.error(request.method + ' | ' + request.url + ' | Error: ' + resp.statusCode + ' ' + resp.statusMessage);
@@ -1369,6 +1485,9 @@ function reimplementProtocols() {
 
         if (url.indexOf('#') >= 0) {
             url = url.substr(0, url.indexOf('#'));
+        }
+        if (url.indexOf('?') >= 0) {
+            url = url.substr(0, url.indexOf('?'));
         }
         if (url === '') {
             url = 'index.html';

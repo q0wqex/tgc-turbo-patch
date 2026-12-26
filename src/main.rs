@@ -1,4 +1,5 @@
 mod asar;
+mod gui;
 mod patcher;
 mod platform;
 
@@ -10,7 +11,7 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = "0.2.1";
+const VERSION: &str = "0.3.0";
 
 fn print_help() {
     println!("tgc-turbo-patch v{VERSION} — Performance patch for Tortuga Game Club");
@@ -30,6 +31,11 @@ fn print_help() {
     println!("  --no-http2           Use HTTP/1.1 keep-alive instead of HTTP/2 multiplexing");
     println!("  --no-auto-priority   Disable automatic Pepper Plugin / GPU process priority boost");
     println!("  --shortcut           Create a direct Avataria desktop shortcut (app=1)");
+    println!("  --close-tgc          Automatically close a running Tortuga Game Club before patching/restoring");
+    println!(
+        "  --gui                Open the graphical interface (default when run without arguments)"
+    );
+    println!("  --cli                Run the default patch in the terminal (no GUI)");
     println!("  --status             Show current patch status and cache stats");
     println!(
         "  --restore            Restore original app.asar from app.asar.bak and revert tweaks"
@@ -168,7 +174,7 @@ fn run() -> Result<(), String> {
     let mut no_http2 = false;
     let mut no_auto_priority = false;
     let mut slim = false;
-
+    let mut close_tgc = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -183,6 +189,8 @@ fn run() -> Result<(), String> {
             "--no-http2" => no_http2 = true,
             "--no-auto-priority" => no_auto_priority = true,
             "--slim" => slim = true,
+            "--close-tgc" => close_tgc = true,
+            "--gui" | "--cli" => {}
             "--asar" => {
                 if let Some(p) = args.get(i + 1) {
                     asar_arg = Some(PathBuf::from(p));
@@ -247,6 +255,10 @@ fn run() -> Result<(), String> {
     }
 
     let bak_path = asar_path.with_extension("asar.bak");
+
+    if close_tgc {
+        platform::close_tgc(&asar_path);
+    }
 
     if restore {
         if !bak_path.is_file() {
@@ -465,7 +477,41 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn hide_console() {
+    extern "system" {
+        fn FreeConsole() -> i32;
+    }
+    unsafe {
+        FreeConsole();
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_console() {}
+
+fn gui_available() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some()
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        true
+    }
+}
+
 fn main() {
+    let want_gui =
+        env::args().skip(1).any(|a| a == "--gui") || (env::args().len() == 1 && gui_available());
+    if want_gui {
+        hide_console();
+        if let Err(e) = gui::run() {
+            eprintln!("[ERR] {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let no_args = env::args().len() == 1;
     let code = match run() {
         Ok(()) => 0,

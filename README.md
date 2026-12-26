@@ -1,4 +1,4 @@
-# tgc-turbo-patch
+﻿# tgc-turbo-patch
 
 [Русский](#русский) | [English](#english)
 
@@ -8,6 +8,12 @@
 
 Кроссплатформенный патч производительности для **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) на чистом Rust. Не изменяет ни один игровой `.swf` файл.
 
+### Что нового в `v0.3.0`
+
+- **Графический интерфейс**: запуск exe без аргументов открывает окно (патч, откат, очистка кэша, статус, ярлык, все флаги чекбоксами). Терминальный режим: любые флаги или `--cli`.
+- **Автозакрытие Аватарии** перед патчем/откатом (`--close-tgc`, в GUI включено по умолчанию).
+- **Кэш**: RAM-кэш мелких файлов (≤ 64 КБ), кэш `crossdomain.xml`, кэш аватарок ОК / Моего Мира по хэшу URL, защита от `MAX_PATH`, чистка старых MD5-версий бандлов.
+- **Запуск**: прямой стриминг ответов без лишнего `PassThrough`, буферы чтения по размеру файла, `UV_THREADPOOL_SIZE=16`, `spellcheck: false`.
 ### Что нового и что исправляет `v0.2.1`
 
 1. **Кэш-движок v2 (`SwfFastCache` + HTTP/2 + RAM-индекс):**
@@ -96,6 +102,12 @@ cargo build --release
 
 Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) written in pure Rust. Does not modify any game `.swf` files.
 
+### What's new in `v0.3.0`
+
+- **GUI**: running the exe without arguments opens a window (patch, restore, clear cache, status, shortcut, all flags as checkboxes). Terminal mode: pass any flag or `--cli`.
+- **Auto-close the game** before patch/restore (`--close-tgc`, on by default in the GUI).
+- **Cache**: RAM cache for small files (≤ 64 KB), `crossdomain.xml` caching, OK / My Mail avatar caching by URL hash, `MAX_PATH` protection, cleanup of old MD5 bundle versions.
+- **Runtime**: direct response streaming (no extra `PassThrough`), size-aware read buffers, `UV_THREADPOOL_SIZE=16`, `spellcheck: false`.
 ### What's new in `v0.2.1`
 
 1. **Cache Engine v2 (`SwfFastCache` + HTTP/2 + RAM index):**

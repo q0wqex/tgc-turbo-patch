@@ -18,7 +18,7 @@ const MMS_MARKER: &str = "# tgc-turbo-patch";
 /// - `AS3Hardening=0`: remove JIT constant-blinding overhead
 /// - `AS3OSR=4`: engage on-stack-replacement JIT sooner on hot UI loops
 const MMS_CFG_CONTENT: &str = "\
-# tgc-turbo-patch v0.2.1\r\n\
+# tgc-turbo-patch v0.3.0\r\n\
 AutoUpdateDisable=1\r\n\
 AssetCacheSize=0\r\n\
 CacheSizeBindings=0\r\n\
@@ -373,4 +373,72 @@ pub fn should_pause_on_exit() -> bool {
 #[cfg(not(target_os = "windows"))]
 pub fn should_pause_on_exit() -> bool {
     false
+}
+
+fn tgc_is_running(exe: &Path) -> bool {
+    use std::process::Command;
+    #[cfg(target_os = "windows")]
+    {
+        let Some(name) = exe.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        let mut cmd = Command::new("tasklist");
+        cmd.args(["/FI", &format!("IMAGENAME eq {name}"), "/NH"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        match cmd.output() {
+            Ok(o) => String::from_utf8_lossy(&o.stdout)
+                .to_lowercase()
+                .contains(&name.to_lowercase()),
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("pgrep")
+            .args(["-f", &exe.to_string_lossy()])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+}
+
+/// Closes a running Tortuga Game Club (all of its processes). Returns true if it was running.
+pub fn close_tgc(asar_path: &Path) -> bool {
+    use std::process::Command;
+    let Some(exe) = executable_for_asar(asar_path) else {
+        return false;
+    };
+    if !tgc_is_running(&exe) {
+        return false;
+    }
+    println!("[INFO] Tortuga Game Club is running — closing it...");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/IM", name])
+                .creation_flags(0x0800_0000)
+                .output();
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = Command::new("pkill")
+            .args(["-f", &exe.to_string_lossy()])
+            .output();
+    }
+    for _ in 0..40 {
+        if !tgc_is_running(&exe) {
+            println!("[OK] Tortuga Game Club closed");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    println!("[WARN] Tortuga Game Club may still be running");
+    true
 }

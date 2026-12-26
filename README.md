@@ -42,7 +42,11 @@
 
 ### Использование
 
-1. Скачайте готовый бинарник для вашей ОС из [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases).
+1. Скачайте готовый бинарник для вашей ОС из [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases):
+   - **Windows (x64):** `tgc-turbo-patch-windows-x86_64.exe`
+   - **macOS (Apple Silicon — M1 / M2 / M3 / M4):** `tgc-turbo-patch-macos-aarch64`
+   - **macOS (Intel):** `tgc-turbo-patch-macos-x86_64`
+   - **Linux (x64):** `tgc-turbo-patch-linux-x86_64`
 2. Закройте **Tortuga Game Club**.
 3. Запустите:
 
@@ -51,6 +55,15 @@ tgc-turbo-patch --slim
 ```
 
 *(или просто двойным кликом для стандартного патча).*
+
+**На macOS** один раз перед запуском (в терминале, на примере Apple Silicon):
+
+```bash
+chmod +x tgc-turbo-patch-macos-aarch64
+./tgc-turbo-patch-macos-aarch64 --slim
+```
+
+*(Если macOS заблокирует запуск карантином — предварительно выполните `xattr -d com.apple.quarantine tgc-turbo-patch-macos-aarch64`.)*
 
 Оригинальный `app.asar` сохраняется рядом как `app.asar.bak` (и автоматически обновляется при выходе новых версий TGC).
 
@@ -113,7 +126,11 @@ Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64
 
 ### Usage
 
-1. Download the binary for your OS from [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases).
+1. Download the binary for your OS from [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases):
+   - **Windows (x64):** `tgc-turbo-patch-windows-x86_64.exe`
+   - **macOS (Apple Silicon — M1 / M2 / M3 / M4):** `tgc-turbo-patch-macos-aarch64`
+   - **macOS (Intel):** `tgc-turbo-patch-macos-x86_64`
+   - **Linux (x64):** `tgc-turbo-patch-linux-x86_64`
 2. Close **Tortuga Game Club**.
 3. Run:
 
@@ -122,6 +139,15 @@ tgc-turbo-patch --slim
 ```
 
 *(or double-click for the standard patch).*
+
+**On macOS**, run once from Terminal (example for Apple Silicon):
+
+```bash
+chmod +x tgc-turbo-patch-macos-aarch64
+./tgc-turbo-patch-macos-aarch64 --slim
+```
+
+*(If Gatekeeper blocks the binary, run `xattr -d com.apple.quarantine tgc-turbo-patch-macos-aarch64` first.)*
 
 An unmodified backup is saved to `app.asar.bak` and automatically refreshed when Tortuga Game Club updates.
 

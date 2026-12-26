@@ -55,7 +55,9 @@ jobs:
         run: |
           mkdir -p dist
           while IFS=: read -r src dst; do
-            [ -n "$src" ] && cp "$src" "dist/$dst"
+            if [ -n "$src" ] && [ -n "$dst" ]; then
+              cp "$src" "dist/$dst"
+            fi
           done <<< "${{ matrix.artifacts }}"
 
       - name: Upload workflow artifact

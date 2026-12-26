@@ -18,7 +18,7 @@ const MMS_MARKER: &str = "# tgc-turbo-patch";
 /// - `AS3Hardening=0`: remove JIT constant-blinding overhead
 /// - `AS3OSR=4`: engage on-stack-replacement JIT sooner on hot UI loops
 const MMS_CFG_CONTENT: &str = "\
-# tgc-turbo-patch v0.2.0\r\n\
+# tgc-turbo-patch v0.2.1\r\n\
 AutoUpdateDisable=1\r\n\
 AssetCacheSize=0\r\n\
 CacheSizeBindings=0\r\n\

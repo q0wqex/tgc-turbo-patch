@@ -10,7 +10,7 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.2.1";
 
 fn print_help() {
     println!("tgc-turbo-patch v{VERSION} — Performance patch for Tortuga Game Club");

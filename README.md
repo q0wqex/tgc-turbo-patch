@@ -8,7 +8,7 @@
 
 Кроссплатформенный патч производительности для **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) на чистом Rust. Не изменяет ни один игровой `.swf` файл.
 
-### Что нового и что исправляет `v0.2.0`
+### Что нового и что исправляет `v0.2.1`
 
 1. **Кэш-движок v2 (`SwfFastCache` + HTTP/2 + RAM-индекс):**
    - Кэширует `.swf`, `.abz`, `.zip` (включая главный `config_all_ru.zip` ~2 МБ!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` с основного CDN `cdn-sp.tortugasocial.com` **и** официального зеркала `cdn-s.tortuga.games` в общем пространстве имён.
@@ -83,7 +83,7 @@ cargo build --release
 
 Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) written in pure Rust. Does not modify any game `.swf` files.
 
-### What's new in `v0.2.0`
+### What's new in `v0.2.1`
 
 1. **Cache Engine v2 (`SwfFastCache` + HTTP/2 + RAM index):**
    - Caches `.swf`, `.abz`, `.zip` (including the ~2 MB `config_all_ru.zip`!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` across both `cdn-sp.tortugasocial.com` and official mirror `cdn-s.tortuga.games`.

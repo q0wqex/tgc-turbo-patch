@@ -22,7 +22,8 @@
 2. **Реверс-тюнинг Adobe Pepper Flash 32 (`mms.cfg`) и Chromium 85:**
    - Вместо неработающих флагов старого патча используются реальные флаги **Chromium 85**: `ignore-gpu-blacklist`, `enable-gpu-rasterization`, `enable-oop-rasterization`, `enable-zero-copy`, `disable-features=CalculateNativeWinOcclusion`, `disable-breakpad`, `disable-logging`, `force-device-scale-factor=1` (можно отключить `--keep-dpi`).
    - Проверенные параметры парсера **`pepflashplayer.dll` 32.0.0.169** в `mms.cfg` (с резервной копией `mms.cfg.bak`):
-     - `CacheSizeBindings=8192` и `CacheSizeMetadata=2048` (заводские дефолты: `32` и `1`!),
+     - `CacheSizeBindings=0` и `CacheSizeMetadata=0` (в `QCache::resize` ноль снимает лимит `0xFFFFFFFF`; заводские дефолты: `32` и `1`!),
+     - `GCOption=-load=2.5,25,2.0,100,1.75,300,1.5`, `GCOption=-loadCeiling=1.25`, `GCOption=-gcwork=0.10` (мягче порог GC на больших кучах `> 300 МБ`),
      - `FullFramerateWhenInvisible=1` (не роняет тики сокета при Alt-Tab),
      - `ScriptStuckTimeout=60` (защита от `Error #1502` в тяжёлых комнатах),
      - `TimerJitterMicroseconds=0` / `EventJitterMicroseconds=0` (убирает задержку 100 мкс),
@@ -96,7 +97,8 @@ Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64
 2. **Verified Adobe Pepper Flash 32 (`mms.cfg`) & Chromium 85 tuning:**
    - Uses exact **Chromium 85** switches: `ignore-gpu-blacklist`, `enable-gpu-rasterization`, `enable-oop-rasterization`, `enable-zero-copy`, `disable-features=CalculateNativeWinOcclusion`, `disable-breakpad`, `disable-logging`, `force-device-scale-factor=1` (disable with `--keep-dpi`).
    - Verified **`pepflashplayer.dll` 32.0.0.169** settings in `mms.cfg` (backs up existing file to `mms.cfg.bak`):
-     - `CacheSizeBindings=8192` & `CacheSizeMetadata=2048` (factory defaults: `32` & `1`!),
+     - `CacheSizeBindings=0` & `CacheSizeMetadata=0` (`0` = unlimited `0xFFFFFFFF` in `QCache::resize`; factory defaults: `32` & `1`!),
+     - `GCOption=-load=2.5,25,2.0,100,1.75,300,1.5`, `GCOption=-loadCeiling=1.25`, `GCOption=-gcwork=0.10` (relaxes MMgc threshold on large heaps `> 300 MB`),
      - `FullFramerateWhenInvisible=1`, `ScriptStuckTimeout=60`, `TimerJitterMicroseconds=0`, `EventJitterMicroseconds=0`, `AS3Hardening=0`, `AS3OSR=4`, `AssetCacheSize=0`, `AutoUpdateDisable=1`.
    - Hardware Flash output: `wmode:"transparent"` → `wmode:"direct"`.
 

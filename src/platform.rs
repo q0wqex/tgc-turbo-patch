@@ -7,8 +7,11 @@ const MMS_MARKER: &str = "# tgc-turbo-patch";
 /// Verified settings present in Adobe Pepper Flash 32.0.0.169 (`pepflashplayer.dll`) parser table:
 /// - `AutoUpdateDisable=1`: skip update checks
 /// - `AssetCacheSize=0`: disable redundant Flash AssetCache (SwfFastCache handles caching)
-/// - `CacheSizeBindings=8192`: expand TraitsBindings QCache from default 32 -> 8192
-/// - `CacheSizeMetadata=2048`: expand Metadata QCache from default 1 -> 2048
+/// - `CacheSizeBindings=0`: unlimited TraitsBindings QCache (`0` -> `0xFFFFFFFF` in `QCache::resize`, default 32)
+/// - `CacheSizeMetadata=0`: unlimited Metadata QCache (`0` -> `0xFFFFFFFF` in `QCache::resize`, default 1)
+/// - `GCOption=-load=2.5,25,2.0,100,1.75,300,1.5`: relax MMgc load multiplier on large heaps (default drops to 1.125x >300MB)
+/// - `GCOption=-loadCeiling=1.25`: allow 1.25x headroom above table factor (default 1.15)
+/// - `GCOption=-gcwork=0.10`: react earlier when GC CPU share rises (default 0.25)
 /// - `FullFramerateWhenInvisible=1`: keep ENTER_FRAME/socket alive on Alt-Tab
 /// - `ScriptStuckTimeout=60`: avoid Error #1502 on heavy rooms/GC pauses (default 15s)
 /// - `TimerJitterMicroseconds=0` / `EventJitterMicroseconds=0`: disable 100us Spectre jitter
@@ -18,8 +21,11 @@ const MMS_CFG_CONTENT: &str = "\
 # tgc-turbo-patch v0.2.0\r\n\
 AutoUpdateDisable=1\r\n\
 AssetCacheSize=0\r\n\
-CacheSizeBindings=8192\r\n\
-CacheSizeMetadata=2048\r\n\
+CacheSizeBindings=0\r\n\
+CacheSizeMetadata=0\r\n\
+GCOption=-load=2.5,25,2.0,100,1.75,300,1.5\r\n\
+GCOption=-loadCeiling=1.25\r\n\
+GCOption=-gcwork=0.10\r\n\
 FullFramerateWhenInvisible=1\r\n\
 ScriptStuckTimeout=60\r\n\
 TimerJitterMicroseconds=0\r\n\
@@ -174,7 +180,7 @@ pub fn apply_mms_cfg() {
     }
     if fs::write(&path, MMS_CFG_CONTENT).is_ok() {
         println!(
-            "[OK] mms.cfg updated (AVM2 CacheSizeBindings=8192, Metadata=2048, Jitter=0, AS3Hardening=0, AS3OSR=4, Timeout=60)"
+            "[OK] mms.cfg updated (AVM2 CacheSizeBindings=0, Metadata=0, MMgc tuned, Jitter=0, AS3Hardening=0, AS3OSR=4, Timeout=60)"
         );
     }
 }

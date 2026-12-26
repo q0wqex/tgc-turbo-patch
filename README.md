@@ -1,21 +1,62 @@
-﻿# tgc-turbo-patch
+# tgc-turbo-patch
 
-[Русский](#русский) | [English](#english)
+Патч для **Tortuga Game Club** (Аватария), который заставляет игру работать быстрее. Windows, macOS, Linux. Игровые файлы не меняются, в любой момент можно вернуть всё как было.
+
+## Что станет лучше
+
+- **Игра грузится быстрее.** Одежда, мебель, картинки и звуки скачиваются один раз и дальше берутся с вашего диска. Второй и последующие запуски, гардероб и новые комнаты открываются заметно быстрее.
+- **Меньше тормозов и подвисаний.** Игра и браузерная часть настроены так, чтобы Flash получал больше ресурсов компьютера и реже «задумывался».
+- **Аватарки друзей** не перекачиваются каждый раз.
+- **Лёгкий лаунчер.** Окно лаунчера не мешает во время игры, лишние фоновые проверки отключены, программа занимает меньше места.
+- **Всё обратимо.** Одна кнопка возвращает оригинал, другая очищает накопленный кэш.
+
+### Как пользоваться
+
+1. Скачайте файл для вашей системы из [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases):
+   - Windows: `tgc-turbo-patch-windows-x86_64.exe`
+   - macOS (Apple Silicon): `tgc-turbo-patch-macos-aarch64`
+   - macOS (Intel): `tgc-turbo-patch-macos-x86_64`
+   - Linux: `tgc-turbo-patch-linux-x86_64`
+2. Запустите его двойным кликом. Откроется окно.
+3. Нажмите **«Пропатчить»**. Если игра запущена, программа сама её закроет.
+4. Запустите Аватарию как обычно.
+
+Остальные кнопки: **«Откатить»** возвращает оригинал, **«Очистить кэш»** удаляет скачанные файлы, **«Статус»** показывает, применён ли патч, **«Ярлык Аватарии»** создаёт ярлык, который запускает игру сразу, минуя лаунчер.
+
+**На macOS** один раз нужно разрешить запуск (в терминале, для Apple Silicon):
+
+```bash
+chmod +x tgc-turbo-patch-macos-aarch64
+xattr -d com.apple.quarantine tgc-turbo-patch-macos-aarch64
+./tgc-turbo-patch-macos-aarch64
+```
+
+Оригинальный `app.asar` сохраняется рядом как `app.asar.bak` и обновляется при выходе новых версий игры.
 
 ---
 
-## Русский
+## Технические подробности
 
-Кроссплатформенный патч производительности для **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) на чистом Rust. Не изменяет ни один игровой `.swf` файл.
+### Запуск из терминала
 
-### Что нового в `v0.3.0`
+Без аргументов открывается окно. Любой флаг (или `--cli`) запускает терминальный режим:
 
-- **Графический интерфейс**: запуск exe без аргументов открывает окно (патч, откат, очистка кэша, статус, ярлык, все флаги чекбоксами). Терминальный режим: любые флаги или `--cli`.
-- **Автозакрытие Аватарии** перед патчем/откатом (`--close-tgc`, в GUI включено по умолчанию).
-- **Кэш**: RAM-кэш мелких файлов (≤ 64 КБ), кэш `crossdomain.xml`, кэш аватарок ОК / Моего Мира по хэшу URL, защита от `MAX_PATH`, чистка старых MD5-версий бандлов.
-- **Запуск**: прямой стриминг ответов без лишнего `PassThrough`, буферы чтения по размеру файла, `UV_THREADPOOL_SIZE=16`, `spellcheck: false`.
-### Что нового и что исправляет `v0.2.1`
+```bash
+tgc-turbo-patch --slim --close-tgc
+```
 
+### Что добавлено в `v0.3.0`
+
+- **GUI** на `egui`: те же операции, что и в CLI. Каждая кнопка запускает тот же exe с нужными флагами и показывает вывод в журнале. Без `DISPLAY` / `WAYLAND_DISPLAY` на Linux остаётся терминальный режим.
+- **`--close-tgc`**: закрывает процессы игры перед патчем и откатом (`taskkill /F /T` на Windows, `pkill -f` на macOS и Linux), ждёт завершения до 10 секунд.
+- **Кэш (`SwfFastCache`):**
+  - RAM-кэш файлов до 64 КБ (лимит 48 МБ, вытеснение старейших, сброс при перезаписи);
+  - `crossdomain.xml` на CDN кэшируется по схеме SWR;
+  - аватарки `mycdn.me/i?r=…` и `filin.mail.ru/pic?…` кэшируются под `sha1` от URL, так же обрабатываются пути длиннее 120 символов (защита от `MAX_PATH`);
+  - чистка старых версий бандлов вида `имя_<md5>.ext` (остаются две самые свежие).
+- **Электрон-часть:** прямой стриминг ответов без лишнего `PassThrough`, размер буфера чтения по размеру файла (4–512 КБ), `UV_THREADPOOL_SIZE=16`, `spellcheck: false`, отбрасывание `?query` у локальных файлов `tgc.el`.
+
+### Что делает патч (база, `v0.2.1`)
 1. **Кэш-движок v2 (`SwfFastCache` + HTTP/2 + RAM-индекс):**
    - Кэширует `.swf`, `.abz`, `.zip` (включая главный `config_all_ru.zip` ~2 МБ!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` с основного CDN `cdn-sp.tortugasocial.com` **и** официального зеркала `cdn-s.tortuga.games` в общем пространстве имён.
    - Кэширует аватарки друзей из соцсетей (`*.userapi.com`, `*.vkuserphoto.ru`, `*.mycdn.me`) и мгновенно отвечает `404` на мёртвый `content.foto.my.mail.ru/crossdomain.xml`.
@@ -46,33 +87,6 @@
    - Проверка блокировки файла до работы, линейная **extent-coalescing** перепаковка с буфером 1 МБ, авто-пауза при двойном клике на Windows, авто-`codesign` на macOS.
    - Флаг **`--slim`**: безопасно вырезает неиспользуемые dev-пакеты из `node_modules` и устаревшие ES5-бандлы (`app.asar` уменьшается с **~217 МБ до ~50 МБ**, JSON-заголовок — в разы!).
 
-### Использование
-
-1. Скачайте готовый бинарник для вашей ОС из [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases):
-   - **Windows (x64):** `tgc-turbo-patch-windows-x86_64.exe`
-   - **macOS (Apple Silicon — M1 / M2 / M3 / M4):** `tgc-turbo-patch-macos-aarch64`
-   - **macOS (Intel):** `tgc-turbo-patch-macos-x86_64`
-   - **Linux (x64):** `tgc-turbo-patch-linux-x86_64`
-2. Закройте **Tortuga Game Club**.
-3. Запустите:
-
-```bash
-tgc-turbo-patch --slim
-```
-
-*(или просто двойным кликом для стандартного патча).*
-
-**На macOS** один раз перед запуском (в терминале, на примере Apple Silicon):
-
-```bash
-chmod +x tgc-turbo-patch-macos-aarch64
-./tgc-turbo-patch-macos-aarch64 --slim
-```
-
-*(Если macOS заблокирует запуск карантином — предварительно выполните `xattr -d com.apple.quarantine tgc-turbo-patch-macos-aarch64`.)*
-
-Оригинальный `app.asar` сохраняется рядом как `app.asar.bak` (и автоматически обновляется при выходе новых версий TGC).
-
 ### Флаги
 
 | Флаг | Описание |
@@ -89,6 +103,9 @@ chmod +x tgc-turbo-patch-macos-aarch64
 | `--status` | Показать статус патча, версию TGC и размер кэша |
 | `--restore` | Восстановить оригинальный `app.asar`, `mms.cfg` и откатить твики |
 | `--clear-cache` | Удалить папку кэша `SwfFastCache` |
+| --close-tgc | Закрыть запущенную игру перед патчем / откатом |
+| --cli | Терминальный режим (по умолчанию без аргументов открывается окно) |
+| --gui | Открыть окно |
 
 ### Сборка из исходников
 
@@ -96,96 +113,6 @@ chmod +x tgc-turbo-patch-macos-aarch64
 cargo build --release
 ```
 
----
-
-## English
-
-Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) written in pure Rust. Does not modify any game `.swf` files.
-
-### What's new in `v0.3.0`
-
-- **GUI**: running the exe without arguments opens a window (patch, restore, clear cache, status, shortcut, all flags as checkboxes). Terminal mode: pass any flag or `--cli`.
-- **Auto-close the game** before patch/restore (`--close-tgc`, on by default in the GUI).
-- **Cache**: RAM cache for small files (≤ 64 KB), `crossdomain.xml` caching, OK / My Mail avatar caching by URL hash, `MAX_PATH` protection, cleanup of old MD5 bundle versions.
-- **Runtime**: direct response streaming (no extra `PassThrough`), size-aware read buffers, `UV_THREADPOOL_SIZE=16`, `spellcheck: false`.
-### What's new in `v0.2.1`
-
-1. **Cache Engine v2 (`SwfFastCache` + HTTP/2 + RAM index):**
-   - Caches `.swf`, `.abz`, `.zip` (including the ~2 MB `config_all_ru.zip`!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` across both `cdn-sp.tortugasocial.com` and official mirror `cdn-s.tortuga.games`.
-   - Caches social avatar thumbnails (`*.userapi.com`, `*.vkuserphoto.ru`, `*.mycdn.me`) and fast-fails dead `content.foto.my.mail.ru/crossdomain.xml` with `404` in `0 ms`.
-   - **3-tier validation:**
-     - **Immutable** (`_<md5>` / `_X.Y.Z`) — served instantly from SSD forever.
-     - **Unversioned entry configs** (`appconfig*.xml`, `versions.json`, `pnz-island.swf`) — conditional `ETag` / `Last-Modified` validation (prevents stale Tropicania updates).
-     - **Unversioned static assets** (furniture, music, preloaders, container) — **Stale-While-Revalidate (SWR)**: instant SSD hit + quiet background check every 24h.
-   - **HTTP/2 multiplexing (`h2`)** with transparent HTTP/1.1 `keepAlive` fallback, **in-memory index** (no per-request `fs.statSync`), **512 KB** read buffer, **in-flight deduplication**, full header & multi-chunk `POST` forwarding, and automatic cleanup of old engine builds & `*.tmp.*`.
-
-2. **Verified Adobe Pepper Flash 32 (`mms.cfg`) & Chromium 85 tuning:**
-   - Uses exact **Chromium 85** switches: `ignore-gpu-blacklist`, `enable-gpu-rasterization`, `enable-oop-rasterization`, `enable-zero-copy`, `disable-features=CalculateNativeWinOcclusion`, `disable-breakpad`, `disable-logging`, `force-device-scale-factor=1` (disable with `--keep-dpi`).
-   - Verified **`pepflashplayer.dll` 32.0.0.169** settings in `mms.cfg` (backs up existing file to `mms.cfg.bak`):
-     - `CacheSizeBindings=0` & `CacheSizeMetadata=0` (`0` = unlimited `0xFFFFFFFF` in `QCache::resize`; factory defaults: `32` & `1`!),
-     - `GCOption=-load=2.5,25,2.0,100,1.75,300,1.5`, `GCOption=-loadCeiling=1.25`, `GCOption=-gcwork=0.10` (relaxes MMgc threshold on large heaps `> 300 MB`),
-     - `FullFramerateWhenInvisible=1`, `ScriptStuckTimeout=60`, `TimerJitterMicroseconds=0`, `EventJitterMicroseconds=0`, `AS3Hardening=0`, `AS3OSR=4`, `AssetCacheSize=0`, `AutoUpdateDisable=1`.
-   - Hardware Flash output: `wmode:"transparent"` → `wmode:"direct"`.
-
-3. **Electron / Angular shell optimization & privacy:**
-   - **Automatic process priority boost** (`Pepper Plugin` → `High`, `GPU` → `AboveNormal`) directly from `main.js` — no external tools or hardcoded CPU masks required.
-   - **Auto-hides launcher window** while playing (stops background `slick-carousel` redraws), sets `backgroundThrottling: false` only on game windows, skips redundant FCM push receiver in game windows.
-   - Disables 6-minute auto-updater polling and dead internal InfluxDB telemetry (`192.168.3.21:8086`), adds `keepAlive` + `O(N)` `Buffer.concat` to `HttpService.js`, caches self/friend social profiles, silences verbose `TGC.log` IPC spam, and **redacts live tokens in `system.log`**.
-
-4. **Improved Rust patcher:**
-   - **Anti-downgrade backup refresh** when TGC auto-updates, pre-flight lock check, extent-coalescing **1 MB** ASAR repacker, Windows double-click auto-pause, and macOS ad-hoc `codesign`.
-   - **`--slim` flag**: safely prunes unused dev `node_modules` packages and legacy ES5 bundles (shrinking `app.asar` from **~217 MB to ~50 MB**).
-
-### Usage
-
-1. Download the binary for your OS from [Releases](https://github.com/q0wqex/tgc-turbo-patch/releases):
-   - **Windows (x64):** `tgc-turbo-patch-windows-x86_64.exe`
-   - **macOS (Apple Silicon — M1 / M2 / M3 / M4):** `tgc-turbo-patch-macos-aarch64`
-   - **macOS (Intel):** `tgc-turbo-patch-macos-x86_64`
-   - **Linux (x64):** `tgc-turbo-patch-linux-x86_64`
-2. Close **Tortuga Game Club**.
-3. Run:
-
-```bash
-tgc-turbo-patch --slim
-```
-
-*(or double-click for the standard patch).*
-
-**On macOS**, run once from Terminal (example for Apple Silicon):
-
-```bash
-chmod +x tgc-turbo-patch-macos-aarch64
-./tgc-turbo-patch-macos-aarch64 --slim
-```
-
-*(If Gatekeeper blocks the binary, run `xattr -d com.apple.quarantine tgc-turbo-patch-macos-aarch64` first.)*
-
-An unmodified backup is saved to `app.asar.bak` and automatically refreshed when Tortuga Game Club updates.
-
-### Options
-
-| Flag | Description |
-|---|---|
-| `--asar <PATH>` | Custom path to `app.asar` |
-| `--slim` | Prune unused dev `node_modules` & ES5 bundles from `app.asar` |
-| `--keep-dpi` | Do not force `device-scale-factor=1` (useful on 4K / Retina displays) |
-| `--keep-wmode` | Keep `wmode:"transparent"` instead of `wmode:"direct"` |
-| `--keep-launcher` | Keep launcher window visible during gameplay |
-| `--keep-updater` | Keep 6-minute background update polling |
-| `--no-http2` | Use HTTP/1.1 keep-alive instead of HTTP/2 |
-| `--no-auto-priority` | Disable automatic Flash/GPU priority boost |
-| `--shortcut` | Create direct Avataria launch shortcut (`app=1`, skips launcher) |
-| `--status` | Show patch state, TGC version, and cache stats |
-| `--restore` | Restore original `app.asar`, `mms.cfg`, and revert tweaks |
-| `--clear-cache` | Delete the `SwfFastCache` directory |
-
-### Build from source
-
-```bash
-cargo build --release
-```
-
-## License
+## Лицензия
 
 MIT

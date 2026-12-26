@@ -18,12 +18,19 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            target: x86_64-pc-windows-msvc
             bin: tgc-turbo-patch.exe
             artifact: tgc-turbo-patch-windows-x86_64.exe
           - os: macos-latest
+            target: aarch64-apple-darwin
             bin: tgc-turbo-patch
             artifact: tgc-turbo-patch-macos-aarch64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bin: tgc-turbo-patch
+            artifact: tgc-turbo-patch-macos-x86_64
           - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
             bin: tgc-turbo-patch
             artifact: tgc-turbo-patch-linux-x86_64
 
@@ -33,13 +40,15 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release --target ${{ matrix.target }}
 
       - name: Rename binary
         shell: bash
-        run: cp "target/release/${{ matrix.bin }}" "${{ matrix.artifact }}"
+        run: cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${{ matrix.artifact }}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4

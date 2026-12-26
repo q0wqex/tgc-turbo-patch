@@ -1,9 +1,9 @@
 [package]
 name = "tgc-turbo-patch"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
-description = "Cross-platform performance patch for Tortuga Game Club (SSD SWF cache, HTTP keep-alive, wmode=direct, GPU flags)"
+description = "Cross-platform performance patch for Tortuga Game Club (SSD cache v2 with HTTP/2 & SWR, AVM2 mms.cfg tuning, auto-priority, slim ASAR)"
 
 [dependencies]
 serde_json = "1"

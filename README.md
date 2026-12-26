@@ -6,19 +6,38 @@
 
 ## Русский
 
-Кроссплатформенный патч производительности для **Tortuga Game Club** (Windows, macOS, Linux) на чистом Rust. Не изменяет ни один игровой `.swf` файл.
+Кроссплатформенный патч производительности для **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) на чистом Rust. Не изменяет ни один игровой `.swf` файл.
 
-### Что исправляет патч
+### Что нового и что исправляет `v0.2.0`
 
-1. **Сломанное HTTPS-кэширование в `main.js`:**
-   Tortuga Game Club перехватывает все `https://` запросы через `protocol.interceptStreamProtocol('https', ...)` и отправляет их обычным `https.get(...)`, полностью обходя дисковый кэш Chromium.
-   `tgc-turbo-patch` добавляет отдельный SSD-кэш (`SwfFastCache` в папке данных приложения) для статических ресурсов `cdn-sp.tortugasocial.com` (`.swf`, `.jpg`, `.png`, `.mp3`, `.xml`, `.json`), оставляя `resourceVersionStandalone.json`, `crossdomain.xml` и авторизацию живыми.
-2. **HTTP Keep-Alive (`maxSockets: 16`) и тихие логи:**
-   Убирает лишние TCP+TLS рукопожатия при каждой загрузке ресурсов и спам GET-запросов в `system.log`.
-3. **Аппаратный вывод Flash (`wmode: "direct"`):**
-   Меняет `wmode:"transparent"` → `wmode:"direct"` в бандлах `dist/main-es*.js`, чтобы Adobe Pepper Flash выводил картинку напрямую через GPU вместо копирования альфа-буфера через CPU.
-4. **GPU-флаги Chromium + `mms.cfg` (+ приоритет GPU в Windows):**
-   Включает GPU-растеризацию, zero-copy, аппаратный 2D-canvas, отключает троттлинг фоновых таймеров, увеличивает `--max-old-space-size=4096`, выставляет `OverrideGPUValidation=1` в `mms.cfg` и (на Windows) высокую производительность GPU в реестре DirectX. По умолчанию форсирует `device-scale-factor=1` (можно отключить флагом `--keep-dpi`).
+1. **Кэш-движок v2 (`SwfFastCache` + HTTP/2 + RAM-индекс):**
+   - Кэширует `.swf`, `.abz`, `.zip` (включая главный `config_all_ru.zip` ~2 МБ!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` с основного CDN `cdn-sp.tortugasocial.com` **и** официального зеркала `cdn-s.tortuga.games` в общем пространстве имён.
+   - Кэширует аватарки друзей из соцсетей (`*.userapi.com`, `*.vkuserphoto.ru`, `*.mycdn.me`) и мгновенно отвечает `404` на мёртвый `content.foto.my.mail.ru/crossdomain.xml`.
+   - **3-уровневая стратегия валидации:**
+     - **Immutable** (`_<md5>` и `_X.Y.Z`) — отдаётся с SSD мгновенно и навсегда.
+     - **Входные конфиги без версии** (`appconfig*.xml`, `versions.json`, `pnz-island.swf`) — условная проверка `ETag` / `Last-Modified` (исправляет зависание старой версии Тропикании).
+     - **Неверсионированная статика** (мебель, музыка, прелоадеры, контейнер) — **Stale-While-Revalidate (SWR)**: мгновенный ответ с SSD + тихая фоновая проверка раз в 24 часа.
+   - **HTTP/2 мультиплексирование (`h2`)** с прозрачным fallback на HTTP/1.1 `keepAlive`, **RAM-индекс** (без `fs.statSync` на каждый файл), буфер чтения **512 КБ**, **дедупликация** параллельных загрузок, проброс всех заголовков и многочанковых `POST`-тел, авто-очистка старых версий движка и `*.tmp.*`.
+
+2. **Реверс-тюнинг Adobe Pepper Flash 32 (`mms.cfg`) и Chromium 85:**
+   - Вместо неработающих флагов старого патча используются реальные флаги **Chromium 85**: `ignore-gpu-blacklist`, `enable-gpu-rasterization`, `enable-oop-rasterization`, `enable-zero-copy`, `disable-features=CalculateNativeWinOcclusion`, `disable-breakpad`, `disable-logging`, `force-device-scale-factor=1` (можно отключить `--keep-dpi`).
+   - Проверенные параметры парсера **`pepflashplayer.dll` 32.0.0.169** в `mms.cfg` (с резервной копией `mms.cfg.bak`):
+     - `CacheSizeBindings=8192` и `CacheSizeMetadata=2048` (заводские дефолты: `32` и `1`!),
+     - `FullFramerateWhenInvisible=1` (не роняет тики сокета при Alt-Tab),
+     - `ScriptStuckTimeout=60` (защита от `Error #1502` в тяжёлых комнатах),
+     - `TimerJitterMicroseconds=0` / `EventJitterMicroseconds=0` (убирает задержку 100 мкс),
+     - `AS3Hardening=0`, `AS3OSR=4`, `AssetCacheSize=0`, `AutoUpdateDisable=1`.
+   - Аппаратный вывод Flash: `wmode:"transparent"` → `wmode:"direct"`.
+
+3. **Оптимизация оболочки Electron / Angular и приватность:**
+   - **Авто-повышение приоритета** `Pepper Plugin` (`High`) и `GPU` (`AboveNormal`) прямо из `main.js` — на Windows 11 Thread Director сам переводит Flash на быстрые P-ядра без стороннего софта и хардкода масок ядер.
+   - **Авто-скрытие окна лаунчера** во время игры (останавливает анимацию баннеров `slick-carousel` в фоне), `backgroundThrottling: false` только для игрового окна, отключение FCM пуш-клиента в окне игры.
+   - Отключение 6-минутного поллинга апдейтера и мёртвой телеметрии InfluxDB (`192.168.3.21:8086`), `keepAlive` + `O(N)` `Buffer.concat` в `HttpService.js`, мгновенный локальный профиль игрока и 2-минутный кэш списка друзей, тихие `TGC.log` и **маскирование живых токенов в `system.log`**.
+
+4. **Улучшенный Rust-патчер:**
+   - **Защита от даунгрейда** при автообновлении TGC (автоматически обновляет `app.asar.bak`, если `app.asar` чистый/обновился).
+   - Проверка блокировки файла до работы, линейная **extent-coalescing** перепаковка с буфером 1 МБ, авто-пауза при двойном клике на Windows, авто-`codesign` на macOS.
+   - Флаг **`--slim`**: безопасно вырезает неиспользуемые dev-пакеты из `node_modules` и устаревшие ES5-бандлы (`app.asar` уменьшается с **~217 МБ до ~50 МБ**, JSON-заголовок — в разы!).
 
 ### Использование
 
@@ -27,23 +46,29 @@
 3. Запустите:
 
 ```bash
-tgc-turbo-patch
+tgc-turbo-patch --slim
 ```
 
-Оригинальный `app.asar` всегда сохраняется рядом как `app.asar.bak`.
+*(или просто двойным кликом для стандартного патча).*
+
+Оригинальный `app.asar` сохраняется рядом как `app.asar.bak` (и автоматически обновляется при выходе новых версий TGC).
 
 ### Флаги
 
 | Флаг | Описание |
 |---|---|
 | `--asar <PATH>` | Указать свой путь к `app.asar` |
+| `--slim` | Вырезать мёртвые dev-пакеты `node_modules` и ES5-бандлы из `app.asar` |
 | `--keep-dpi` | Не форсировать `device-scale-factor=1` (полезно для 4K / Retina) |
 | `--keep-wmode` | Оставить `wmode:"transparent"` вместо `wmode:"direct"` |
-| `--restore` | Восстановить оригинальный `app.asar` из `app.asar.bak` и откатить твики |
+| `--keep-launcher` | Не скрывать окно лаунчера во время игры |
+| `--keep-updater` | Оставить 6-минутную фоновую проверку обновлений |
+| `--no-http2` | Использовать HTTP/1.1 keep-alive вместо HTTP/2 |
+| `--no-auto-priority` | Отключить авто-повышение приоритета Flash и GPU |
+| `--shortcut` | Создать ярлык прямого запуска Аватарии (`app=1`, без окна лаунчера) |
+| `--status` | Показать статус патча, версию TGC и размер кэша |
+| `--restore` | Восстановить оригинальный `app.asar`, `mms.cfg` и откатить твики |
 | `--clear-cache` | Удалить папку кэша `SwfFastCache` |
-
-### Совет для Windows
-На гибридных процессорах Intel (P + E ядра) дополнительно можно закрепить `Tortuga Game Club.exe` на быстрых P-ядрах с приоритетом `High` через **System Informer** или **Process Lasso**. На Windows также полезно добавить папку кэша `SwfFastCache` и папку установки лаунчера в исключения Защитника Windows.
 
 ### Сборка из исходников
 
@@ -55,19 +80,34 @@ cargo build --release
 
 ## English
 
-Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS, Linux) written in pure Rust. Does not modify any game `.swf` files.
+Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS arm64/x86_64, Linux) written in pure Rust. Does not modify any game `.swf` files.
 
-### What it fixes
+### What's new in `v0.2.0`
 
-1. **Broken HTTPS caching in `main.js`:**
-   Tortuga Game Club intercepts all `https://` requests with `protocol.interceptStreamProtocol('https', ...)` and forwards them via plain `https.get(...)`, bypassing Chromium's disk cache completely.
-   `tgc-turbo-patch` adds a dedicated SSD cache (`SwfFastCache` in `userData`) for `cdn-sp.tortugasocial.com` static assets (`.swf`, `.jpg`, `.png`, `.mp3`, `.xml`, `.json`), while keeping `resourceVersionStandalone.json`, `crossdomain.xml`, and authentication requests live.
-2. **HTTP Keep-Alive (`maxSockets: 16`) & quiet logging:**
-   Eliminates repeated TCP+TLS handshakes on every asset load and removes per-request `system.log` spam.
-3. **Hardware Flash output (`wmode: "direct"`):**
-   Switches `wmode:"transparent"` → `wmode:"direct"` in `dist/main-es*.js` bundles so Adobe Pepper Flash renders directly via GPU instead of copying alpha buffers through CPU.
-4. **Chromium GPU switches + `mms.cfg` (+ Windows DirectX GPU preference):**
-   Enables GPU rasterization, zero-copy, accelerated 2D canvas, ignores GPU blocklist, disables background timer throttling, sets `--max-old-space-size=4096`, writes `OverrideGPUValidation=1` to `mms.cfg`, and (on Windows) sets High Performance GPU preference in the DirectX registry key. Forces `device-scale-factor=1` by default (disable with `--keep-dpi`).
+1. **Cache Engine v2 (`SwfFastCache` + HTTP/2 + RAM index):**
+   - Caches `.swf`, `.abz`, `.zip` (including the ~2 MB `config_all_ru.zip`!), `.jpg`, `.png`, `.webp`, `.gif`, `.mp3`, `.xml`, `.json` across both `cdn-sp.tortugasocial.com` and official mirror `cdn-s.tortuga.games`.
+   - Caches social avatar thumbnails (`*.userapi.com`, `*.vkuserphoto.ru`, `*.mycdn.me`) and fast-fails dead `content.foto.my.mail.ru/crossdomain.xml` with `404` in `0 ms`.
+   - **3-tier validation:**
+     - **Immutable** (`_<md5>` / `_X.Y.Z`) — served instantly from SSD forever.
+     - **Unversioned entry configs** (`appconfig*.xml`, `versions.json`, `pnz-island.swf`) — conditional `ETag` / `Last-Modified` validation (prevents stale Tropicania updates).
+     - **Unversioned static assets** (furniture, music, preloaders, container) — **Stale-While-Revalidate (SWR)**: instant SSD hit + quiet background check every 24h.
+   - **HTTP/2 multiplexing (`h2`)** with transparent HTTP/1.1 `keepAlive` fallback, **in-memory index** (no per-request `fs.statSync`), **512 KB** read buffer, **in-flight deduplication**, full header & multi-chunk `POST` forwarding, and automatic cleanup of old engine builds & `*.tmp.*`.
+
+2. **Verified Adobe Pepper Flash 32 (`mms.cfg`) & Chromium 85 tuning:**
+   - Uses exact **Chromium 85** switches: `ignore-gpu-blacklist`, `enable-gpu-rasterization`, `enable-oop-rasterization`, `enable-zero-copy`, `disable-features=CalculateNativeWinOcclusion`, `disable-breakpad`, `disable-logging`, `force-device-scale-factor=1` (disable with `--keep-dpi`).
+   - Verified **`pepflashplayer.dll` 32.0.0.169** settings in `mms.cfg` (backs up existing file to `mms.cfg.bak`):
+     - `CacheSizeBindings=8192` & `CacheSizeMetadata=2048` (factory defaults: `32` & `1`!),
+     - `FullFramerateWhenInvisible=1`, `ScriptStuckTimeout=60`, `TimerJitterMicroseconds=0`, `EventJitterMicroseconds=0`, `AS3Hardening=0`, `AS3OSR=4`, `AssetCacheSize=0`, `AutoUpdateDisable=1`.
+   - Hardware Flash output: `wmode:"transparent"` → `wmode:"direct"`.
+
+3. **Electron / Angular shell optimization & privacy:**
+   - **Automatic process priority boost** (`Pepper Plugin` → `High`, `GPU` → `AboveNormal`) directly from `main.js` — no external tools or hardcoded CPU masks required.
+   - **Auto-hides launcher window** while playing (stops background `slick-carousel` redraws), sets `backgroundThrottling: false` only on game windows, skips redundant FCM push receiver in game windows.
+   - Disables 6-minute auto-updater polling and dead internal InfluxDB telemetry (`192.168.3.21:8086`), adds `keepAlive` + `O(N)` `Buffer.concat` to `HttpService.js`, caches self/friend social profiles, silences verbose `TGC.log` IPC spam, and **redacts live tokens in `system.log`**.
+
+4. **Improved Rust patcher:**
+   - **Anti-downgrade backup refresh** when TGC auto-updates, pre-flight lock check, extent-coalescing **1 MB** ASAR repacker, Windows double-click auto-pause, and macOS ad-hoc `codesign`.
+   - **`--slim` flag**: safely prunes unused dev `node_modules` packages and legacy ES5 bundles (shrinking `app.asar` from **~217 MB to ~50 MB**).
 
 ### Usage
 
@@ -76,23 +116,29 @@ Cross-platform performance patch for **Tortuga Game Club** (Windows, macOS, Linu
 3. Run:
 
 ```bash
-tgc-turbo-patch
+tgc-turbo-patch --slim
 ```
 
-An unmodified backup is always saved to `app.asar.bak`.
+*(or double-click for the standard patch).*
+
+An unmodified backup is saved to `app.asar.bak` and automatically refreshed when Tortuga Game Club updates.
 
 ### Options
 
 | Flag | Description |
 |---|---|
 | `--asar <PATH>` | Custom path to `app.asar` |
+| `--slim` | Prune unused dev `node_modules` & ES5 bundles from `app.asar` |
 | `--keep-dpi` | Do not force `device-scale-factor=1` (useful on 4K / Retina displays) |
 | `--keep-wmode` | Keep `wmode:"transparent"` instead of `wmode:"direct"` |
-| `--restore` | Restore original `app.asar` from `app.asar.bak` and revert tweaks |
+| `--keep-launcher` | Keep launcher window visible during gameplay |
+| `--keep-updater` | Keep 6-minute background update polling |
+| `--no-http2` | Use HTTP/1.1 keep-alive instead of HTTP/2 |
+| `--no-auto-priority` | Disable automatic Flash/GPU priority boost |
+| `--shortcut` | Create direct Avataria launch shortcut (`app=1`, skips launcher) |
+| `--status` | Show patch state, TGC version, and cache stats |
+| `--restore` | Restore original `app.asar`, `mms.cfg`, and revert tweaks |
 | `--clear-cache` | Delete the `SwfFastCache` directory |
-
-### Windows tip
-On hybrid Intel CPUs (P + E cores), you can additionally pin `Tortuga Game Club.exe` to P-cores with `High` priority via **System Informer** or **Process Lasso**, and exclude the `SwfFastCache` and launcher install folders from Windows Defender.
 
 ### Build from source
 

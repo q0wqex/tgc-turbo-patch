@@ -26,6 +26,13 @@ function readSubstitutedRuntimeBody(opts) {
         editableTransfer: true,
         vkFriendsToken: true,
         bridge: false,
+        swfDiskCache: true,
+        abcMemCaches: true,
+        abcWorldGc: true,
+        abcWorldLag: true,
+        abcNoWaterRipple: true,
+        stripLayerBlend: false,
+        wmodeOpaque: false,
     }, opts || {});
 
     const parts = getRuntimeParts();
@@ -39,7 +46,14 @@ function readSubstitutedRuntimeBody(opts) {
         .replace(/__TURBO_MUTE_NOTIFS__/g, JSON.stringify(o.muteNotifs))
         .replace(/__TURBO_EDITABLE_TRANSFER__/g, String(o.editableTransfer))
         .replace(/__TURBO_VK_FRIENDS_TOKEN__/g, String(o.vkFriendsToken))
-        .replace(/__TURBO_BRIDGE__/g, String(o.bridge));
+        .replace(/__TURBO_BRIDGE__/g, String(o.bridge))
+        .replace(/__TURBO_SWF_DISK_CACHE__/g, String(o.swfDiskCache))
+        .replace(/__TURBO_ABC_MEM_CACHES__/g, String(o.abcMemCaches))
+        .replace(/__TURBO_ABC_WORLD_GC__/g, String(o.abcWorldGc))
+        .replace(/__TURBO_ABC_WORLD_LAG__/g, String(o.abcWorldLag))
+        .replace(/__TURBO_ABC_NO_WATER_RIPPLE__/g, String(o.abcNoWaterRipple))
+        .replace(/__TURBO_STRIP_LAYER_BLEND__/g, String(o.stripLayerBlend))
+        .replace(/__TURBO_WMODE_OPAQUE__/g, String(o.wmodeOpaque));
 }
 
 function createSandbox(timerStubs) {
@@ -90,6 +104,14 @@ function loadRuntime(opts) {
         "    turboWalkAbcOps,\n" +
         "    turboPatchAbcTimers,\n" +
         "    turboPatchAbcAvatarCache,\n" +
+        "    turboPatchAbcFurnitureCache,\n" +
+        "    turboPatchAbcIconCache,\n" +
+        "    turboPatchAbcWorldPerf,\n" +
+        "    turboPatchAbcNoWaterRipple,\n" +
+        "    turboFixSwfTimersFromBody,\n" +
+        "    turboPatchedPath,\n" +
+        "    turboPatchedSig,\n" +
+        "    turboPatchedWriteAsync,\n" +
         "    turboPatchAbcHideInfoNotifs,\n" +
         "    turboPatchAbcEditableTransfer,\n" +
         "    reimplementProtocols,\n" +
@@ -705,6 +727,28 @@ function testRuntimeIsolation() {
         'turboWalkAbcOps',
         'turboPatchAbcTimers',
         'turboPatchAbcAvatarCache',
+        'turboPatchAbcFurnitureCache',
+        'turboPatchAbcIconCache',
+        'turboPatchAbcWorldPerf',
+        'turboPatchAbcNoWaterRipple',
+        'turboStripLayerBlendInSprite',
+        'turboPatchedDir',
+        'turboPatchedSig',
+        'turboPatchedPath',
+        'turboPatchedWriteAsync',
+        'turboPatchedDropFile',
+        'turboServePatchedDisk',
+        'TURBO_SWF_DISK_CACHE',
+        'TURBO_ABC_MEM_CACHES',
+        'TURBO_ABC_WORLD_GC',
+        'TURBO_ABC_WORLD_LAG',
+        'TURBO_ABC_NO_WATER_RIPPLE',
+        'TURBO_STRIP_LAYER_BLEND',
+        'TURBO_WMODE_OPAQUE',
+        'TURBO_PATCHED_DISK_MIN_ORIG',
+        'TURBO_PATCHED_DISK_MAX_TOTAL',
+        'TURBO_FURNITURE_CACHE_LIMIT',
+        'TURBO_ICON_CACHE_LIMIT',
         'turboPatchAbcHideInfoNotifs',
         'turboPatchAbcEditableTransfer',
         'turboStats',
@@ -963,8 +1007,349 @@ async function testBridgeRuntime() {
     console.log('bridge_runtime_test OK');
 }
 
+function buildFurnitureCacheAbc() {
+    const b = new AbcBuilder();
+    const intIdx = b.addInt(100);
+    const mnCls = b.addQName('', 'FurnitureCache');
+    const mnObj = b.addQName('', 'Object');
+    const mnUint = b.addQName('', 'uint');
+    const mnMax = b.addQName('', 'MAX_FURN');
+    const mnList = b.addQName('', 'furnitureList');
+    const mnEvict = b.addQName('', 'evict');
+    const mnLen = b.addQName('', 'length');
+
+    const mIinit = b.addMethod();
+    const mCinit = b.addMethod();
+    const mEvict = b.addMethod();
+
+    b.addClass(
+        mnCls, mnObj, mIinit, [],
+        mCinit,
+        [
+            { kind: 6, name: mnMax, typeName: mnUint, vindex: intIdx, vkind: 3 },
+            { kind: 0, name: mnList, typeName: mnObj },
+            { kind: 1, name: mnEvict, method: mEvict },
+        ]
+    );
+
+    const cinitCode = Buffer.concat([
+        Buffer.from([0x5e]), u30(mnMax),
+        Buffer.from([0x24, 100]),
+        Buffer.from([0x68]), u30(mnMax),
+        Buffer.from([0x47]),
+    ]);
+    const evictCode = Buffer.concat([
+        Buffer.from([0x66]), u30(mnLen),
+        Buffer.from([0x60]), u30(mnMax),
+        Buffer.from([0x0e, 0x01, 0x00, 0x00]), // ifngt +1
+        Buffer.from([0x47]),
+        Buffer.from([0x66]), u30(mnLen),
+        Buffer.from([0x60]), u30(mnMax),
+        Buffer.from([0x17, 0x01, 0x00, 0x00]), // ifgt +1
+        Buffer.from([0x47]),
+    ]);
+
+    b.addBody(mIinit, Buffer.from([0x47]));
+    b.addBody(mCinit, cinitCode);
+    b.addBody(mEvict, evictCode);
+    return b.build();
+}
+
+function buildIconCacheAbc() {
+    const b = new AbcBuilder();
+    const intIdx = b.addInt(150);
+    const mnCls = b.addQName('', 'IconCache');
+    const mnObj = b.addQName('', 'Object');
+    const mnInt = b.addQName('', 'int');
+    const mnMax = b.addQName('', 'MAX_ICONS');
+    const mnAdd = b.addQName('', 'addIconToCache');
+    const mnLen = b.addQName('', 'length');
+
+    const mIinit = b.addMethod();
+    const mCinit = b.addMethod();
+    const mAdd = b.addMethod();
+
+    b.addClass(
+        mnCls, mnObj, mIinit,
+        [{ kind: 1, name: mnAdd, method: mAdd }],
+        mCinit,
+        [{ kind: 6, name: mnMax, typeName: mnInt, vindex: intIdx, vkind: 3 }]
+    );
+
+    // pushshort 150 (0x25, u30(150) = 0x96, 0x01) -> 3 bytes
+    const cinitCode = Buffer.concat([
+        Buffer.from([0x5e]), u30(mnMax),
+        Buffer.from([0x25]), u30(150),
+        Buffer.from([0x68]), u30(mnMax),
+        Buffer.from([0x47]),
+    ]);
+    const addCode = Buffer.concat([
+        Buffer.from([0x66]), u30(mnLen),
+        Buffer.from([0x60]), u30(mnMax),
+        Buffer.from([0x0e, 0x01, 0x00, 0x00]), // ifngt +1
+        Buffer.from([0x47]),
+    ]);
+
+    b.addBody(mIinit, Buffer.from([0x47]));
+    b.addBody(mCinit, cinitCode);
+    b.addBody(mAdd, addCode);
+    return b.build();
+}
+
+function buildWorldPerfAbc() {
+    const b = new AbcBuilder();
+    b.addNs(0x16, '');
+    b.addQName('flash.system', 'System');
+    const sMsg = b.addStr('maxLagTime cannot be less than frameTime');
+
+    const mnObj = b.addQName('', 'Object');
+    const mnWorld = b.addQName('', 'World');
+    const mnInitLayers = b.addQName('', 'initLayers');
+    const mnGetLayer = b.addQName('', 'getLayer');
+    const mnOnEnter = b.addQName('', 'onEnterFrame');
+    const mnMaxTicks = b.addQName('', 'maxTicksPerFrame');
+    const mnDestroy = b.addQName('', 'destroy');
+    const mnPlay = b.addQName('', 'play');
+    const mnFrameTime = b.addQName('', '_frameTime');
+    const mnMaxLag = b.addQName('', '_maxLagTime');
+
+    const mIinit = b.addMethod();
+    const mCinit = b.addMethod();
+    const mInitLayers = b.addMethod();
+    const mGetLayer = b.addMethod();
+    const mOnEnter = b.addMethod();
+    const mDestroy = b.addMethod();
+    const mPlay = b.addMethod();
+
+    b.addClass(
+        mnWorld, mnObj, mIinit,
+        [
+            { kind: 1, name: mnInitLayers, method: mInitLayers },
+            { kind: 1, name: mnGetLayer, method: mGetLayer },
+            { kind: 1, name: mnOnEnter, method: mOnEnter },
+            { kind: 3, name: mnMaxTicks, method: mGetLayer },
+            { kind: 1, name: mnDestroy, method: mDestroy },
+            { kind: 1, name: mnPlay, method: mPlay },
+        ],
+        mCinit, []
+    );
+
+    const playCode = Buffer.concat([
+        Buffer.from([0xd0, 0x30]),
+        Buffer.from([0xd0, 0x25]), u30(1000), Buffer.from([0xd1, 0xa3, 0x68]), u30(mnFrameTime),
+        Buffer.from([0xd0, 0x66]), u30(mnMaxLag), Buffer.from([0x24, 0x00, 0xb0]),
+        Buffer.from([0x12, 0x03, 0x00, 0x00]),
+        Buffer.from([0x2c]), u30(sMsg), Buffer.from([0x29]),
+        Buffer.from([0x02, 0x47]),
+    ]);
+
+    b.addBody(mIinit, Buffer.from([0x47]));
+    b.addBody(mCinit, Buffer.from([0x47]));
+    b.addBody(mInitLayers, Buffer.from([0x47]));
+    b.addBody(mGetLayer, Buffer.from([0x47]));
+    b.addBody(mOnEnter, Buffer.from([0x47]));
+    b.addBody(mDestroy, Buffer.from([0xd0, 0x30, 0x47]), { maxStack: 2 });
+    b.addBody(mPlay, playCode, { maxStack: 3 });
+    return b.build();
+}
+
+function testMemoryAndWorldAbcPatches() {
+    const rt = loadRuntime();
+
+    // 1) Furniture cache (2 branch sites + cinit)
+    const furnSrc = buildFurnitureCacheAbc();
+    const furnRes = rt.turboPatchAbcFurnitureCache(furnSrc, 30);
+    assert(furnRes, 'turboPatchAbcFurnitureCache must match');
+    assert.strictEqual(furnRes.origLimit, 100);
+    assert.strictEqual(furnRes.newLimit, 30);
+    assert.strictEqual(furnRes.cinitPatched, true);
+    assert.strictEqual(furnRes.patches.length, 3, 'expected cinit + 2 branch checks patched');
+
+    // 2) Icon cache (pushshort 150 -> 40 + 1 branch check)
+    const iconSrc = buildIconCacheAbc();
+    const iconRes = rt.turboPatchAbcIconCache(iconSrc, 40);
+    assert(iconRes, 'turboPatchAbcIconCache must match');
+    assert.strictEqual(iconRes.origLimit, 150);
+    assert.strictEqual(iconRes.newLimit, 40);
+    assert.strictEqual(iconRes.cinitPatched, true);
+    assert.strictEqual(iconRes.patches.length, 2, 'expected cinit + 1 branch check patched');
+    assert.deepStrictEqual(Array.from(iconRes.patches[0].bytes), [0x24, 40, 0x02], 'pushshort must be nop-padded');
+
+    // 3) World perf (destroy GC + play maxLagTime clamp + idempotency)
+    const worldSrc = buildWorldPerfAbc();
+    const worldRes = rt.turboPatchAbcWorldPerf(worldSrc);
+    assert(worldRes, 'turboPatchAbcWorldPerf must match');
+    assert.strictEqual(worldRes.worldGc, true);
+    assert.strictEqual(worldRes.maxLagClamp, true);
+    const parsed = rt.turboParseAbc(worldRes.abc, { parseInstanceTraits: true });
+    assert(parsed, 'patched World ABC must re-parse cleanly');
+    assert(parsed.strs.indexOf('pauseForGCIfCollectionImminent') > 0);
+    for (const body of parsed.bodies) {
+        const ops = rt.turboWalkAbcOps(worldRes.abc.slice(body.codeStart, body.codeEnd));
+        assert(ops, 'World body ' + body.mi + ' ops must walk cleanly');
+    }
+    assert.strictEqual(rt.turboPatchAbcWorldPerf(worldRes.abc), null, 'World perf patch must be idempotent');
+
+    console.log('memory_and_world_abc_test OK');
+}
+
+function testPriorityBoostStopsPolling() {
+    const body = readSubstitutedRuntimeBody();
+    const src =
+        "const __pr = (function () {\n'use strict';\n" +
+        body +
+        "\nreturn { turboSchedulePriorityBoost };\n})();\n__pr;";
+
+    const listeners = {};
+    let metricsList = [{ pid: 101, type: 'Pepper Plugin' }, { pid: 102, type: 'GPU' }];
+    let activeIntervals = 0;
+    let clearedIntervals = 0;
+    let setIntervalCalls = 0;
+    let nextId = 1;
+
+    const sandbox = createSandbox(false);
+    sandbox.app = {
+        getPath: () => __dirname,
+        on: (ev, fn) => { listeners[ev] = fn; },
+        getAppMetrics: () => metricsList,
+        commandLine: { hasSwitch: () => false, getSwitchValue: () => '' },
+    };
+    sandbox.setTimeout = () => ({ unref() {} });
+    sandbox.clearTimeout = () => {};
+    sandbox.setInterval = () => {
+        setIntervalCalls += 1;
+        activeIntervals += 1;
+        return { id: nextId++, unref() {} };
+    };
+    sandbox.clearInterval = () => {
+        clearedIntervals += 1;
+        if (activeIntervals > 0) activeIntervals -= 1;
+    };
+    const origRequire = sandbox.require;
+    sandbox.require = (name) => {
+        if (name === 'os') {
+            return {
+                constants: { priority: { PRIORITY_HIGH: -14, PRIORITY_ABOVE_NORMAL: -7 } },
+                setPriority: () => {},
+            };
+        }
+        return origRequire(name);
+    };
+
+    const rt = vm.runInContext(src, sandbox, { filename: 'tgc-prio-test.js' });
+    rt.turboSchedulePriorityBoost();
+    assert.strictEqual(setIntervalCalls, 0, 'interval must not start when both processes already boosted');
+    assert.strictEqual(activeIntervals, 0);
+
+    // Simulate GPU crash with new unboosted PID -> should re-arm polling until new GPU appears
+    metricsList = [{ pid: 101, type: 'Pepper Plugin' }];
+    assert.strictEqual(typeof listeners['gpu-process-crashed'], 'function');
+    listeners['gpu-process-crashed']();
+    assert.strictEqual(setIntervalCalls, 1, 'polling must re-arm after gpu-process-crashed');
+    assert.strictEqual(activeIntervals, 1);
+
+    // New GPU appears -> next trigger (simulated via browser-window-created) clears it
+    metricsList = [{ pid: 101, type: 'Pepper Plugin' }, { pid: 202, type: 'GPU' }];
+    listeners['browser-window-created']();
+    assert.strictEqual(clearedIntervals, 1, 'interval must clear once both processes are boosted again');
+    assert.strictEqual(activeIntervals, 0);
+
+    console.log('priority_boost_polling_test OK');
+}
+
+function testNoWaterRippleAbc() {
+    const rt = loadRuntime();
+    const b = new AbcBuilder();
+    const mnObj = b.addQName('', 'Object');
+    const mnCls = b.addQName('', 'WaterRipple');
+    const mnDisp = b.addQName('flash.filters', 'DisplacementMapFilter');
+    const mnEvent = b.addQName('flash.events', 'Event');
+    const mnTarget = b.addQName('', '_target');
+    const mnEnter = b.addQName('', 'ENTER_FRAME');
+    const mnOnEnter = b.addQName('', 'onEnterFrame');
+    const mnAddListener = b.addQName('', 'addEventListener');
+    const mnPerlin = b.addQName('', 'perlinNoise');
+    const mnInit = b.addQName('', 'init');
+
+    const mIinit = b.addMethod();
+    const mCinit = b.addMethod();
+    const mInit = b.addMethod();
+    const mOnEnter = b.addMethod();
+
+    b.addClass(
+        mnCls, mnObj, mIinit,
+        [
+            { kind: 0, name: mnTarget, typeName: mnDisp },
+            { kind: 1, name: mnInit, method: mInit },
+            { kind: 1, name: mnOnEnter, method: mOnEnter },
+        ],
+        mCinit, []
+    );
+
+    const initCode = Buffer.concat([
+        Buffer.from([0xd0, 0x30]),
+        Buffer.from([0xd0, 0x66]), u30(mnTarget),
+        Buffer.from([0x60]), u30(mnEvent),
+        Buffer.from([0x66]), u30(mnEnter),
+        Buffer.from([0xd0, 0x66]), u30(mnOnEnter),
+        Buffer.from([0x4f]), u30(mnAddListener), u30(2),
+        Buffer.from([0x47]),
+    ]);
+    const enterCode = Buffer.concat([
+        Buffer.from([0xd0, 0x30]),
+        Buffer.from([0xd0, 0x4f]), u30(mnPerlin), u30(0),
+        Buffer.from([0x47]),
+    ]);
+
+    b.addBody(mIinit, Buffer.from([0x47]));
+    b.addBody(mCinit, Buffer.from([0x47]));
+    b.addBody(mInit, initCode, { maxStack: 4 });
+    b.addBody(mOnEnter, enterCode, { maxStack: 2 });
+
+    const abc = b.build();
+    const res = rt.turboPatchAbcNoWaterRipple(abc);
+    assert(res && res.patched, 'turboPatchAbcNoWaterRipple must match');
+    const patched = Buffer.from(abc);
+    const patch = res.patches[0];
+    for (let i = 0; i < patch.bytes.length; i++) {
+        patched[patch.absOff + i] = patch.bytes[i];
+    }
+    assert.strictEqual(rt.turboPatchAbcNoWaterRipple(patched), null, 'water ripple patch must be idempotent');
+    console.log('no_water_ripple_test OK');
+}
+
+function testStripLayerBlendSwf() {
+    const rt = loadRuntime({ stripLayerBlend: true });
+    // Build minimal uncompressed SWF body: 1-byte RECT (nbits=0 -> 1 byte) + 2-byte fps + 2-byte frameCount = 5 bytes
+    const hdr = Buffer.from([0x00, 0x00, 0x19, 0x01, 0x00]);
+    const encTag = (tc, payload) => {
+        const th = Buffer.allocUnsafe(2);
+        th.writeUInt16LE((tc << 6) | payload.length, 0);
+        return Buffer.concat([th, payload]);
+    };
+    // PlaceObject3 blendMode=2 (layer) with f1=0x02 (hasCharacter), f2=0x02 (hasBlendMode)
+    const po3Layer = Buffer.from([0x02, 0x02, 0x01, 0x00, 0x02]);
+    // PlaceObject3 blendMode=8 (add) — MUST be preserved
+    const po3Add = Buffer.from([0x02, 0x02, 0x02, 0x00, 0x08]);
+    const spritePayload = Buffer.concat([
+        Buffer.from([0x01, 0x00, 0x01, 0x00]),
+        encTag(70, po3Layer),
+        encTag(70, po3Add),
+        Buffer.from([0x40, 0x00, 0x00, 0x00]),
+    ]);
+    const body = Buffer.concat([hdr, encTag(39, spritePayload), Buffer.from([0x40, 0x00, 0x00, 0x00])]);
+    const res = rt.turboFixSwfTimersFromBody(body, 19, false, true);
+    assert(res, 'stripLayerBlend must modify SWF');
+    assert.strictEqual(res.layerBlendsRemoved, 1, 'must strip only blendMode=2 layer and preserve add=8');
+    console.log('strip_layer_blend_test OK');
+}
+
 runSuite();
 testNotifsMultinameKind9();
+testMemoryAndWorldAbcPatches();
+testNoWaterRippleAbc();
+testStripLayerBlendSwf();
+testPriorityBoostStopsPolling();
 testRuntimeIsolation();
 testBridgeRuntime().catch((err) => {
     console.error(err);

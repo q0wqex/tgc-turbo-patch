@@ -4,7 +4,7 @@ function reimplementProtocols() {
         : 'native';
     log.info(
         '[tgc-patch] Active: gpuFlags=' + (process.platform === 'darwin' ? 'macos-safe' : 'win-perf') +
-        ', wmode=transparent' +
+        ', wmode=' + (TURBO_WMODE_OPAQUE ? 'opaque' : 'transparent') +
         ', http2=' + TURBO_USE_HTTP2 +
         ', autoPrio=' + TURBO_AUTO_PRIO +
         ', liteDrones=' + TURBO_LITE_DRONES +
@@ -13,6 +13,9 @@ function reimplementProtocols() {
         ', dpi=' + dpiVal +
         ', vkFriendsToken=' + TURBO_VK_FRIENDS_TOKEN +
         ', bridge=' + TURBO_BRIDGE +
+        ', swfDiskCache=' + TURBO_SWF_DISK_CACHE +
+        ', stripLayerBlend=' + TURBO_STRIP_LAYER_BLEND +
+        ', noWaterRipple=' + TURBO_ABC_NO_WATER_RIPPLE +
         ', threadpool=' + (process.env.UV_THREADPOOL_SIZE || 'default')
     );
     const cacheIndex = turboEnsureIndex();

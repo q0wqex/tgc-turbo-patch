@@ -9,19 +9,19 @@ function turboIsVipDroneEntry(entry) {
 }
 
 function turboIsTimerFixCandidate(entry) {
-    if (!TURBO_FIX_SWF_TIMERS || !turboZlib || !entry || !entry.rel) return false;
+    if ((!TURBO_FIX_SWF_TIMERS && !TURBO_STRIP_LAYER_BLEND) || !turboZlib || !entry || !entry.rel) return false;
     const rel = entry.rel.toLowerCase();
     return rel.endsWith('.swf') && rel.indexOf('/swf/') >= 0 && rel.indexOf('/app/') < 0 && !turboIsVipDroneEntry(entry);
 }
 
 function turboIsRootStripCandidate(entry) {
-    if (!turboIsTimerFixCandidate(entry)) return false;
+    if (!TURBO_FIX_SWF_TIMERS || !turboIsTimerFixCandidate(entry)) return false;
     const rel = entry.rel.toLowerCase();
     return rel.indexOf('preloader') < 0 && rel.indexOf('promo') < 0;
 }
 
 function turboIsAvatarCacheCandidate(entry) {
-    if ((!TURBO_FIX_SWF_TIMERS && !TURBO_HIDE_INFO_NOTIFS && !TURBO_EDITABLE_TRANSFER && !TURBO_BRIDGE) || !turboZlib || !entry || !entry.rel) return false;
+    if ((!TURBO_FIX_SWF_TIMERS && !TURBO_HIDE_INFO_NOTIFS && !TURBO_EDITABLE_TRANSFER && !TURBO_BRIDGE && !TURBO_ABC_NO_WATER_RIPPLE) || !turboZlib || !entry || !entry.rel) return false;
     const rel = entry.rel.toLowerCase();
     return rel.indexOf('/app/pnz-city_') >= 0 && rel.endsWith('.swf');
 }

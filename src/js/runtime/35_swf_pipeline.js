@@ -1,10 +1,16 @@
 function turboFixAvatarCacheFromBody(body, ver) {
     try {
         if (!body || body.length < 12) return null;
-        const wantAvatar = TURBO_FIX_SWF_TIMERS && body.indexOf('removeSkeleton') >= 0;
+        const wantSkel = TURBO_FIX_SWF_TIMERS && body.indexOf('removeSkeleton') >= 0;
+        const wantMemCaches = TURBO_FIX_SWF_TIMERS && TURBO_ABC_MEM_CACHES && (
+            body.indexOf('furnitureList') >= 0 ||
+            body.indexOf('addIconToCache') >= 0
+        );
+        const wantWorld = TURBO_FIX_SWF_TIMERS && (TURBO_ABC_WORLD_GC || TURBO_ABC_WORLD_LAG) && body.indexOf('maxTicksPerFrame') >= 0;
+        const wantWater = TURBO_ABC_NO_WATER_RIPPLE && body.indexOf('DisplacementMapFilter') >= 0 && body.indexOf('perlinNoise') >= 0;
         const wantNotifs = TURBO_HIDE_INFO_NOTIFS && body.indexOf('buddyOnlineTitle') >= 0;
         const wantTransfer = TURBO_EDITABLE_TRANSFER && body.indexOf('TransferResourceNumericStepperBg@ui') >= 0;
-        if (!wantAvatar && !wantNotifs && !wantTransfer) return null;
+        if (!wantSkel && !wantMemCaches && !wantWorld && !wantWater && !wantNotifs && !wantTransfer) return null;
         const nbits = body[0] >> 3;
         const hdrEnd = ((5 + 4 * nbits + 7) >> 3) + 4;
         if (hdrEnd > body.length) return null;
@@ -30,19 +36,35 @@ function turboFixAvatarCacheFromBody(body, ver) {
                 const nul = tb.indexOf(0, 4);
                 if (nul > 0 && nul + 1 < tb.length) {
                     const abcOrig = tb.slice(nul + 1);
-                    const resAv = wantAvatar ? turboPatchAbcAvatarCache(abcOrig, TURBO_AVATAR_CACHE_LIMIT) : null;
-                    const resNf = wantNotifs ? turboPatchAbcHideInfoNotifs(abcOrig) : null;
+                    const preParsed = turboParseAbc(abcOrig, {
+                        parseInts: true,
+                        parseInstanceTraits: true,
+                        parseClassTraits: true
+                    });
+                    const resAv = wantSkel ? turboPatchAbcAvatarCache(abcOrig, TURBO_AVATAR_CACHE_LIMIT, preParsed) : null;
+                    const resFurn = wantMemCaches ? turboPatchAbcFurnitureCache(abcOrig, TURBO_FURNITURE_CACHE_LIMIT, preParsed) : null;
+                    const resIcon = wantMemCaches ? turboPatchAbcIconCache(abcOrig, TURBO_ICON_CACHE_LIMIT, preParsed) : null;
+                    const resWater = wantWater ? turboPatchAbcNoWaterRipple(abcOrig, preParsed) : null;
+                    const resNf = wantNotifs ? turboPatchAbcHideInfoNotifs(abcOrig, preParsed) : null;
                     let abcWork = abcOrig;
-                    if (resAv || resNf) {
+                    if (resAv || resFurn || resIcon || resWater || resNf) {
                         abcWork = Buffer.from(abcOrig);
                         if (resAv) turboApplyAbcInPlacePatches(abcWork, resAv.patches);
+                        if (resFurn) turboApplyAbcInPlacePatches(abcWork, resFurn.patches);
+                        if (resIcon) turboApplyAbcInPlacePatches(abcWork, resIcon.patches);
+                        if (resWater) turboApplyAbcInPlacePatches(abcWork, resWater.patches);
                         if (resNf) turboApplyAbcInPlacePatches(abcWork, resNf.patches);
                     }
-                    const resTr = wantTransfer ? turboPatchAbcEditableTransfer(abcWork) : null;
-                    if (resAv || resNf || resTr) {
+                    const resWorld = wantWorld
+                        ? turboPatchAbcWorldPerf(abcWork, preParsed, { gc: TURBO_ABC_WORLD_GC, lag: TURBO_ABC_WORLD_LAG })
+                        : null;
+                    if (resWorld) abcWork = resWorld.abc;
+                    const resTr = wantTransfer ? turboPatchAbcEditableTransfer(abcWork, resWorld ? null : preParsed) : null;
+                    if (resTr) abcWork = resTr.abc;
+                    if (resAv || resFurn || resIcon || resWater || resNf || resWorld || resTr) {
                         let outBody;
-                        if (resTr) {
-                            const newTagPayload = Buffer.concat([tb.slice(0, nul + 1), resTr.abc]);
+                        if (resWorld || resTr) {
+                            const newTagPayload = Buffer.concat([tb.slice(0, nul + 1), abcWork]);
                             const newTag = turboEncodeSwfTag(82, newTagPayload);
                             outBody = Buffer.concat([body.slice(0, tagStart), newTag[0], newTag[1], body.slice(pos)]);
                         } else {
@@ -58,6 +80,13 @@ function turboFixAvatarCacheFromBody(body, ver) {
                             buf: Buffer.concat([swfHdr, outBody]),
                             origLimit: resAv ? resAv.origLimit : 0,
                             newLimit: resAv ? resAv.newLimit : 0,
+                            furnOrigLimit: resFurn ? resFurn.origLimit : 0,
+                            furnNewLimit: resFurn ? resFurn.newLimit : 0,
+                            iconOrigLimit: resIcon ? resIcon.origLimit : 0,
+                            iconNewLimit: resIcon ? resIcon.newLimit : 0,
+                            worldGc: resWorld && resWorld.worldGc ? 1 : 0,
+                            maxLagClamp: resWorld && resWorld.maxLagClamp ? 1 : 0,
+                            waterRipple: resWater ? 1 : 0,
                             mutedNotifs: resNf ? resNf.mutedNotifs : 0,
                             editableTransfer: resTr ? 1 : 0
                         };
@@ -72,7 +101,7 @@ function turboFixAvatarCacheFromBody(body, ver) {
 }
 
 function turboFixAvatarCacheAsync(rawBuf, cb) {
-    if (!TURBO_FIX_SWF_TIMERS && !TURBO_HIDE_INFO_NOTIFS && !TURBO_EDITABLE_TRANSFER) {
+    if (!TURBO_FIX_SWF_TIMERS && !TURBO_HIDE_INFO_NOTIFS && !TURBO_EDITABLE_TRANSFER && !TURBO_ABC_NO_WATER_RIPPLE) {
         cb(null);
         return;
     }

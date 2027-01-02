@@ -102,6 +102,13 @@ pub fn patch_main_js(src: &str, opts: &PatchOptions) -> Result<String, String> {
             "false"
         };
         let bridge_flag = if opts.bridge { "true" } else { "false" };
+        let swf_disk_cache_flag = if opts.dev_skip("swf-disk-cache") { "false" } else { "true" };
+        let abc_mem_caches_flag = if opts.dev_skip("abc-mem-caches") { "false" } else { "true" };
+        let abc_world_gc_flag = if opts.dev_skip("abc-world-gc") { "false" } else { "true" };
+        let abc_world_lag_flag = if opts.dev_skip("abc-world-lag") { "false" } else { "true" };
+        let abc_no_water_ripple_flag = if opts.dev_skip("abc-no-water-ripple") { "false" } else { "true" };
+        let strip_layer_blend_flag = if opts.dev_strip_layer_blend { "true" } else { "false" };
+        let wmode_opaque_flag = if opts.dev_wmode_opaque { "true" } else { "false" };
 
         let body = decompress_lzss(REIMPLEMENT_PROTOCOLS_LZSS)
             .replace("__TURBO_USE_HTTP2__", h2_flag)
@@ -111,7 +118,14 @@ pub fn patch_main_js(src: &str, opts: &PatchOptions) -> Result<String, String> {
             .replace("__TURBO_MUTE_NOTIFS__", &mute_notifs_js)
             .replace("__TURBO_EDITABLE_TRANSFER__", editable_transfer_flag)
             .replace("__TURBO_VK_FRIENDS_TOKEN__", vk_tok_flag)
-            .replace("__TURBO_BRIDGE__", bridge_flag);
+            .replace("__TURBO_BRIDGE__", bridge_flag)
+            .replace("__TURBO_SWF_DISK_CACHE__", swf_disk_cache_flag)
+            .replace("__TURBO_ABC_MEM_CACHES__", abc_mem_caches_flag)
+            .replace("__TURBO_ABC_WORLD_GC__", abc_world_gc_flag)
+            .replace("__TURBO_ABC_WORLD_LAG__", abc_world_lag_flag)
+            .replace("__TURBO_ABC_NO_WATER_RIPPLE__", abc_no_water_ripple_flag)
+            .replace("__TURBO_STRIP_LAYER_BLEND__", strip_layer_blend_flag)
+            .replace("__TURBO_WMODE_OPAQUE__", wmode_opaque_flag);
         out.push_str(&body);
     }
 

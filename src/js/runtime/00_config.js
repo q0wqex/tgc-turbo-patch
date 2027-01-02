@@ -19,12 +19,23 @@ const TURBO_MUTE_NOTIFS = new Set(__TURBO_MUTE_NOTIFS__);
 const TURBO_HIDE_INFO_NOTIFS = TURBO_MUTE_NOTIFS.size > 0;
 const TURBO_EDITABLE_TRANSFER = __TURBO_EDITABLE_TRANSFER__;
 const TURBO_AVATAR_CACHE_LIMIT = 6;
-const TURBO_SWF_SANITIZE_VER = 2;
+const TURBO_FURNITURE_CACHE_LIMIT = 45;
+const TURBO_ICON_CACHE_LIMIT = 40;
+const TURBO_SWF_SANITIZE_VER = 3;
 const TURBO_VK_FRIENDS_TOKEN = __TURBO_VK_FRIENDS_TOKEN__;
 const TURBO_BRIDGE = __TURBO_BRIDGE__;
+const TURBO_SWF_DISK_CACHE = __TURBO_SWF_DISK_CACHE__;
+const TURBO_ABC_MEM_CACHES = __TURBO_ABC_MEM_CACHES__;
+const TURBO_ABC_WORLD_GC = __TURBO_ABC_WORLD_GC__;
+const TURBO_ABC_WORLD_LAG = __TURBO_ABC_WORLD_LAG__;
+const TURBO_ABC_NO_WATER_RIPPLE = __TURBO_ABC_NO_WATER_RIPPLE__;
+const TURBO_STRIP_LAYER_BLEND = __TURBO_STRIP_LAYER_BLEND__;
+const TURBO_WMODE_OPAQUE = __TURBO_WMODE_OPAQUE__;
+const TURBO_PATCHED_DISK_MIN_ORIG = 256 * 1024;
+const TURBO_PATCHED_DISK_MAX_TOTAL = 300 * 1024 * 1024;
 const turboLiteDroneCache = new Map();
-const TURBO_TIMER_FIX_CACHE_MAX_FILE = 2 * 1024 * 1024;
-const TURBO_TIMER_FIX_CACHE_MAX_TOTAL = 8 * 1024 * 1024;
+const TURBO_TIMER_FIX_CACHE_MAX_FILE = 4 * 1024 * 1024;
+const TURBO_TIMER_FIX_CACHE_MAX_TOTAL = 16 * 1024 * 1024;
 const turboTimerFixCache = new Map();
 let turboTimerFixCacheBytes = 0;
 
@@ -67,6 +78,9 @@ const turboStats = {
     rootStripHits: 0,
     rootPlacesRemoved: 0,
     avatarCacheHits: 0,
+    patchedDiskHits: 0,
+    layerBlendsRemoved: 0,
+    waterRippleHits: 0,
     notifsMuted: 0,
     editableTransferHits: 0,
     errors: 0
@@ -85,6 +99,8 @@ function turboStatsTotalOps() {
         turboStats.timerFixHits +
         turboStats.rootStripHits +
         turboStats.avatarCacheHits +
+        turboStats.patchedDiskHits +
+        turboStats.waterRippleHits +
         turboStats.errors
     );
 }
@@ -109,6 +125,9 @@ function turboLogStats(tag) {
         ' rootStripHits=' + turboStats.rootStripHits +
         ' rootPlaces=' + turboStats.rootPlacesRemoved +
         ' avatarCacheHits=' + turboStats.avatarCacheHits +
+        ' patchedDisk=' + turboStats.patchedDiskHits +
+        ' layerBlends=' + turboStats.layerBlendsRemoved +
+        ' waterRipple=' + turboStats.waterRippleHits +
         ' notifsMuted=' + turboStats.notifsMuted +
         ' editableTransferHits=' + turboStats.editableTransferHits +
         ' ramMem=' + (turboRamBytes / 1048576).toFixed(1) + 'MB' +
@@ -129,7 +148,7 @@ const TURBO_MAX_BG_REVAL = 2;
 const TURBO_MAX_ENGINE_VERSIONS = 2;
 
 const TURBO_RAM_MAX_FILE = 64 * 1024;
-const TURBO_RAM_MAX_TOTAL = 48 * 1024 * 1024;
+const TURBO_RAM_MAX_TOTAL = 4 * 1024 * 1024;
 const turboRam = new Map();
 let turboRamBytes = 0;
 

@@ -58,6 +58,8 @@ pub struct PatchOptions {
     pub mute_notifs: BTreeSet<String>,
     pub editable_transfer: bool,
     pub bridge: bool,
+    pub dev_strip_layer_blend: bool,
+    pub dev_wmode_opaque: bool,
     pub dev_skip: Vec<String>,
     pub dev_mms_drop: Vec<String>,
     pub dev_mms_set: Vec<String>,
@@ -80,6 +82,8 @@ impl Default for PatchOptions {
             mute_notifs: BTreeSet::new(),
             editable_transfer: false,
             bridge: false,
+            dev_strip_layer_blend: false,
+            dev_wmode_opaque: false,
             dev_skip: Vec::new(),
             dev_mms_drop: Vec::new(),
             dev_mms_set: Vec::new(),
@@ -209,7 +213,7 @@ impl OptSpec {
     }
 }
 
-pub const OPTS: [OptSpec; 60] = [
+pub const OPTS: [OptSpec; 67] = [
     // --- Tab 1: Основное (patcher-level) ---
     OptSpec {
         tab: Tab::Main,
@@ -584,6 +588,83 @@ pub const OPTS: [OptSpec; 60] = [
         windows_only: false,
         flag_when_off: "--dev-skip=renderer-friends",
         flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Дисковый кэш патченных SWF",
+        desc: "Сохраняет пропатченные pnz-city, VipDrone и тяжёлые SWF в SwfFastCache/_patched/ для мгновенного старта (~20 мс вместо ~3 с).",
+        default_on: true,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "--dev-skip=swf-disk-cache",
+        flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Лимит кэша мебели и иконок (45/40)",
+        desc: "Ограничивает кэш SWF мебели (100 → 45) и иконок домов (150 → 40) в pnz-city.",
+        default_on: true,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "--dev-skip=abc-mem-caches",
+        flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "GC при смене комнаты (World)",
+        desc: "Вызывает System.pauseForGCIfCollectionImminent(0.25) в World.destroy() при выходе из локации.",
+        default_on: true,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "--dev-skip=abc-world-gc",
+        flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Лимит лага World (анти-#1502)",
+        desc: "Ограничивает накопленный maxLagTime значением frameTime*5 в World.play(), убирая зависание #1502.",
+        default_on: true,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "--dev-skip=abc-world-lag",
+        flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Отключить рябь воды (perlinNoise)",
+        desc: "Отключает покадровый perlinNoise + DisplacementMapFilter в pnz-city без снижения общего качества графики.",
+        default_on: true,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "--dev-skip=abc-no-water-ripple",
+        flag_when_on: "",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Убрать blendMode=layer в SWF (эксп.)",
+        desc: "Заменяет PlaceObject3 с blendMode=layer на PlaceObject2 в /swf/ (сохраняя add/multiply/screen). Снижает CPU/RAM на одежде.",
+        default_on: false,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "",
+        flag_when_on: "--dev-strip-layer-blend",
+        notif_cat: "",
+    },
+    OptSpec {
+        tab: Tab::Dev,
+        title: "Режим Flash wmode=opaque (эксп.)",
+        desc: "Меняет wmode=transparent на opaque (убирает альфа-блендинг холста 25 FPS). Проверяйте RAM gpu-process.",
+        default_on: false,
+        recommended: false,
+        windows_only: false,
+        flag_when_off: "",
+        flag_when_on: "--dev-wmode-opaque",
         notif_cat: "",
     },
     // --- Tab 3: Разное ---
@@ -1012,5 +1093,22 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(opts.extra_summary(), vec!["bridge".to_string()]);
+
+        // Roundtrip new Dev options
+        let mut en2 = [false; OPTS.len()];
+        for (i, o) in OPTS.iter().enumerate() {
+            en2[i] = o.default_on && o.is_supported();
+        }
+        let sdc_idx = OPTS.iter().position(|o| o.flag_when_off == "--dev-skip=swf-disk-cache").unwrap();
+        let slb_idx = OPTS.iter().position(|o| o.flag_when_on == "--dev-strip-layer-blend").unwrap();
+        let wmo_idx = OPTS.iter().position(|o| o.flag_when_on == "--dev-wmode-opaque").unwrap();
+        en2[sdc_idx] = false;
+        en2[slb_idx] = true;
+        en2[wmo_idx] = true;
+        let args2 = args_from_enabled(&en2, "");
+        assert!(args2.contains(&"--dev-skip=swf-disk-cache".to_string()));
+        assert!(args2.contains(&"--dev-strip-layer-blend".to_string()));
+        assert!(args2.contains(&"--dev-wmode-opaque".to_string()));
+        assert_eq!(enabled_from_args(&args2), en2);
     }
 }

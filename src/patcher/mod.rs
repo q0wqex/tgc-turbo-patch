@@ -54,6 +54,13 @@ mod tests {
         assert!(rp.contains("__TURBO_FIX_SWF_TIMERS__"));
         assert!(rp.contains("__TURBO_MUTE_NOTIFS__"));
         assert!(rp.contains("__TURBO_BRIDGE__"));
+        assert!(rp.contains("__TURBO_SWF_DISK_CACHE__"));
+        assert!(rp.contains("__TURBO_ABC_MEM_CACHES__"));
+        assert!(rp.contains("__TURBO_ABC_WORLD_GC__"));
+        assert!(rp.contains("__TURBO_ABC_WORLD_LAG__"));
+        assert!(rp.contains("__TURBO_ABC_NO_WATER_RIPPLE__"));
+        assert!(rp.contains("__TURBO_STRIP_LAYER_BLEND__"));
+        assert!(rp.contains("__TURBO_WMODE_OPAQUE__"));
         assert!(rp.contains("turboPatchAbcHideInfoNotifs"));
         assert!(rp.contains("turboFixSwfTimers"));
         assert!(rp.contains("function reimplementProtocols()"));
@@ -103,5 +110,20 @@ mod tests {
         let (out, n) = patch_index_html_slim(html, &opts);
         assert_eq!(n, 0);
         assert_eq!(out, html);
+    }
+
+    #[test]
+    fn renderer_wmode_opaque_is_opt_in() {
+        let src = r#"const p={allowScriptAccess:"always",allownetworking:"all",wmode:"transparent"};"#;
+        let def = PatchOptions::default();
+        let (out_def, st_def) = patch_renderer_bundle(src, &def);
+        assert!(!st_def.wmode_opaque);
+        assert_eq!(out_def, src);
+
+        let mut on = PatchOptions::default();
+        on.dev_wmode_opaque = true;
+        let (out_on, st_on) = patch_renderer_bundle(src, &on);
+        assert!(st_on.wmode_opaque);
+        assert!(out_on.contains(r#"allownetworking:"all",wmode:"opaque""#));
     }
 }

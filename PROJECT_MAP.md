@@ -18,7 +18,7 @@
 ### Корень репозитория
 | Файл | Назначение |
 |---|---|
-| [Cargo.toml](Cargo.toml) | Манифест пакета, версия (`0.5.2`), 0 зависимостей, профиль release |
+| [Cargo.toml](Cargo.toml) | Манифест пакета, версия (`0.5.3`), 0 зависимостей, профиль release |
 | [build.rs](build.rs) | Склейка `src/js/runtime/*.js` в строгий IIFE, LZSS-сжатие с roundtrip-проверкой в `OUT_DIR`, встраивание manifest на Windows MSVC |
 | [tgc-patch.exe.manifest](tgc-patch.exe.manifest) | UAC-манифест (`asInvoker` / `MANIFESTUAC:NO`) |
 | [README.md](README.md) | Пользовательская и техническая документация |
@@ -29,7 +29,7 @@
 |---|---|
 | [src/main.rs](src/main.rs) | Точка входа: чистка `.old`, выбор TUI или CLI, пауза при двойном клике |
 | [src/cli.rs](src/cli.rs) | Парсинг аргументов (`parse_args`, `recorded_args`, `CliRequest`), справка (`print_help`), делегирование в `pipeline::*` и `updater::*` через `pipeline::stdout_log` |
-| [src/options.rs](src/options.rs) | Единый источник правды для настроек: `PatchOptions`, `ALL_NOTIF_CATS`, `INFO_ONLY_NOTIF_CATS`, `Tab`, `ALL_TABS`, `OptSpec`, `OPTS` (60 пунктов), `enabled_from_args`, `args_from_enabled`, `tab_counts` |
+| [src/options.rs](src/options.rs) | Единый источник правды для настроек: `PatchOptions`, `ALL_NOTIF_CATS`, `INFO_ONLY_NOTIF_CATS`, `Tab`, `ALL_TABS`, `OptSpec`, `OPTS` (67 пунктов), `enabled_from_args`, `args_from_enabled`, `tab_counts` |
 | [src/pipeline/mod.rs](src/pipeline/mod.rs) | Оркестрация: `StatusReport`, `inspect_status`, `emit_status`, `resolve_asar_path`, `stdout_log`, `clear_cache`, `restore_backup`, `apply_patch` (фаза `Asar` → repack → фаза `System`) |
 | [src/pipeline/steps.rs](src/pipeline/steps.rs) | Унифицированный дескриптор этапов: `StepPhase`, `StepOutcome`, `StepReport`, `PatchContext`, `PatchStep`, `run_phase`, `ALL_STEPS` (13 этапов) |
 | [src/patcher/mod.rs](src/patcher/mod.rs) | Фасад патчера, маркеры `PATCH_MARKER_PREFIX`, `ARGS_MARKER_START`, `args_marker`, `extract_applied_args`, `is_patched_main_js` |
@@ -60,12 +60,12 @@
 | [src/js/http_service.js](src/js/http_service.js) | `HttpService` с `O(N)` `Buffer.concat` и обработкой ошибок |
 | [src/js/logger.js](src/js/logger.js) | `Logger` с маскированием живых токенов в `system.log` |
 | [src/js/runtime/00_config.js](src/js/runtime/00_config.js) | Плейсхолдеры `__TURBO_*__`, RAM-кэш, статистика `turboStats` |
-| [src/js/runtime/10_cache_index.js](src/js/runtime/10_cache_index.js) | Индекс `SwfFastCache`, `_meta.json`, авто-чистка старых версий, классификация URL, `turboClearCacheNow` |
+| [src/js/runtime/10_cache_index.js](src/js/runtime/10_cache_index.js) | Индекс `SwfFastCache`, `_patched/` дисковый кэш (LRU 300 МБ), `_meta.json`, авто-чистка старых версий, классификация URL, `turboClearCacheNow` |
 | [src/js/runtime/20_priority.js](src/js/runtime/20_priority.js) | `turboSchedulePriorityBoost` (Windows: `Pepper Plugin` → High, `GPU` → AboveNormal) |
 | [src/js/runtime/30_swf_common.js](src/js/runtime/30_swf_common.js) | Предикаты кандидатов SWF, асинхронный inflate, `turboEncodeSwfTag` |
 | [src/js/runtime/30_abc_core.js](src/js/runtime/30_abc_core.js) | Общий ABC-движок: `turboReadU30`/`WriteU30`, `turboParseAbc`, `turboWalkAbcOps`, `turboCreateAbcEmitter`, `turboApplyAbcInPlacePatches` |
-| [src/js/runtime/31_abc_timers.js](src/js/runtime/31_abc_timers.js) | Фикс утечек `setTimeout`/`setInterval`, форк-бомб и зачистка корневой сцены `/swf/*.swf` |
-| [src/js/runtime/32_abc_avatar.js](src/js/runtime/32_abc_avatar.js) | Лимит кэша скелетов в `pnz-city_*.swf` (`100 → 6`) |
+| [src/js/runtime/31_abc_timers.js](src/js/runtime/31_abc_timers.js) | Фикс утечек `setTimeout`/`setInterval`, форк-бомб, зачистка корневой сцены `/swf/*.swf` и опциональное удаление `blendMode=layer` |
+| [src/js/runtime/32_abc_avatar.js](src/js/runtime/32_abc_avatar.js) | Патчи `pnz-city_*.swf`: лимиты скелетов (`100 → 6`), мебели (`100 → 45`), иконок (`150 → 40`), GC при `World.destroy()`, `maxLagTime` clamp и отключение ряби воды (`perlinNoise`) |
 | [src/js/runtime/33_abc_notifs.js](src/js/runtime/33_abc_notifs.js) | Выборочное глушение 23 категорий уведомлений (в т.ч. `Multiname kind=9`) |
 | [src/js/runtime/34_abc_transfer.js](src/js/runtime/34_abc_transfer.js) | Редактируемые числовые поля при передаче ресурсов |
 | [src/js/runtime/35_swf_pipeline.js](src/js/runtime/35_swf_pipeline.js) | Связка SWF-патчей (`pnz-city`, `VipDrone.swf`) |

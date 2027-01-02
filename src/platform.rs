@@ -8,10 +8,10 @@ const MMS_LEGACY_MARKER: &str = "# tgc-turbo-patch";
 /// Verified settings present in Adobe Pepper Flash 32.0.0.169 (`pepflashplayer.dll`) parser table:
 /// - `AutoUpdateDisable=1`: skip update checks
 /// - `AssetCacheSize=0`: disable redundant Flash AssetCache (SwfFastCache handles caching)
-/// - `CacheSizeBindings=0`: unlimited TraitsBindings QCache (`0` -> `0xFFFFFFFF` in `QCache::resize`, default 32)
+/// - `CacheSizeBindings=0`: unlimited TraitsBindings QCache (`0` -> `0xFFFFFFFF` in `QCache::resize`, default 32; avoids thrashing on 11k+ classes)
 /// - `CacheSizeMetadata=0`: unlimited Metadata QCache (`0` -> `0xFFFFFFFF` in `QCache::resize`, default 1)
-/// - `GCOption=-load=2.0,200,1.5,500,1.35,1000,1.25`: smooth headroom on legitimate ~1 GB asset heap without 4 GB ballooning
-/// - `GCOption=-loadCeiling=1.25`: limit headroom above table factor
+/// - `GCOption=-load=2.0,200,1.5,500,1.3,1000,1.20`: low GC CPU with balanced headroom on ~1 GB+ heap
+/// - `GCOption=-loadCeiling=1.20`: limit headroom above table factor
 /// - `GCOption=-gcwork=0.15`: keep GC pauses shorter while staying responsive
 /// - `FullFramerateWhenInvisible=1`: keep ENTER_FRAME/socket alive on Alt-Tab
 /// - `ScriptStuckTimeout=60`: avoid Error #1502 on heavy rooms/GC pauses (default 15s)
@@ -25,8 +25,8 @@ const MMS_CFG_CONTENT: &str = concat!(
     "AssetCacheSize=0\r\n",
     "CacheSizeBindings=0\r\n",
     "CacheSizeMetadata=0\r\n",
-    "GCOption=-load=2.0,200,1.5,500,1.35,1000,1.25\r\n",
-    "GCOption=-loadCeiling=1.25\r\n",
+    "GCOption=-load=2.0,200,1.5,500,1.3,1000,1.20\r\n",
+    "GCOption=-loadCeiling=1.20\r\n",
     "GCOption=-gcwork=0.15\r\n",
     "FullFramerateWhenInvisible=1\r\n",
     "ScriptStuckTimeout=60\r\n",
@@ -43,8 +43,8 @@ const MMS_CFG_CONTENT: &str = concat!(
     "AssetCacheSize=0\n",
     "CacheSizeBindings=0\n",
     "CacheSizeMetadata=0\n",
-    "GCOption=-load=2.0,200,1.5,500,1.35,1000,1.25\n",
-    "GCOption=-loadCeiling=1.25\n",
+    "GCOption=-load=2.0,200,1.5,500,1.3,1000,1.20\n",
+    "GCOption=-loadCeiling=1.20\n",
     "GCOption=-gcwork=0.15\n",
     "FullFramerateWhenInvisible=1\n",
     "ScriptStuckTimeout=60\n",

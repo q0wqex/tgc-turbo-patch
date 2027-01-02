@@ -13,6 +13,65 @@ function turboGetCacheRoot() {
     return turboCacheRoot;
 }
 
+function turboPatchedDir() {
+    return path.join(turboGetCacheRoot(), '_patched');
+}
+
+function turboPatchedSig(kind, extra) {
+    if (kind === 'pnz') {
+        return (
+            'v3|pnz|' +
+            (TURBO_FIX_SWF_TIMERS ? 1 : 0) + '|' +
+            (TURBO_ABC_MEM_CACHES ? 1 : 0) + '|' +
+            (TURBO_ABC_WORLD_GC ? 1 : 0) + '|' +
+            (TURBO_ABC_WORLD_LAG ? 1 : 0) + '|' +
+            (TURBO_ABC_NO_WATER_RIPPLE ? 1 : 0) + '|' +
+            (TURBO_EDITABLE_TRANSFER ? 1 : 0) + '|' +
+            Array.from(TURBO_MUTE_NOTIFS).sort().join(',')
+        );
+    }
+    if (kind === 'drone') {
+        return 'v3|drone|' + (TURBO_LITE_DRONES ? 1 : 0);
+    }
+    return (
+        'v3|swf|' +
+        TURBO_SWF_SANITIZE_VER + '|' +
+        (TURBO_FIX_SWF_TIMERS ? 1 : 0) + '|' +
+        (TURBO_STRIP_LAYER_BLEND ? 1 : 0) + '|' +
+        (extra ? 1 : 0)
+    );
+}
+
+function turboPatchedPath(rel, origSize, sig) {
+    const h = require('crypto').createHash('sha1').update(rel + '|' + origSize + '|' + sig).digest('hex');
+    return path.join(turboPatchedDir(), h + '.swf');
+}
+
+function turboPatchedWriteAsync(dstPath, buf) {
+    if (!TURBO_SWF_DISK_CACHE || !dstPath || !buf || buf.length < 16) return;
+    try {
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        turboTmpSeq += 1;
+        const tmp = dstPath + '.tmp.' + process.pid + '.' + turboTmpSeq;
+        fs.writeFile(tmp, buf, (err) => {
+            if (err) {
+                try { fs.unlink(tmp, () => {}); } catch (_) {}
+                return;
+            }
+            fs.rename(tmp, dstPath, (rerr) => {
+                if (rerr) {
+                    try { fs.unlink(tmp, () => {}); } catch (_) {}
+                }
+            });
+        });
+    } catch (_) {}
+}
+
+function turboPatchedDropFile(dstPath) {
+    if (!dstPath) return;
+    try { fs.unlink(dstPath, () => {}); } catch (_) {}
+}
+
 function turboMetaPath() {
     return path.join(turboGetCacheRoot(), '_meta.json');
 }
@@ -51,6 +110,7 @@ function turboEnsureIndex() {
             const ent = entries[i];
             const full = path.join(dir, ent.name);
             if (ent.isDirectory()) {
+                if (ent.name === '_patched') continue;
                 walk(full);
             } else if (ent.isFile()) {
                 if (ent.name === '_meta.json' || ent.name.indexOf('.tmp.') >= 0) continue;
@@ -152,6 +212,7 @@ function turboMaintenanceCleanup() {
             const ent = entries[i];
             const full = path.join(dir, ent.name);
             if (ent.isDirectory()) {
+                if (ent.name === '_patched') continue;
                 walk(full);
             } else if (ent.isFile()) {
                 if (ent.name.indexOf('.tmp.') >= 0) {
@@ -219,6 +280,41 @@ function turboMaintenanceCleanup() {
     if (tmpDeleted > 0 || oldVerDeleted > 0) {
         log.info('[tgc-patch][cleanup] removed tmp=' + tmpDeleted + ', oldVersions=' + oldVerDeleted);
     }
+
+    // Clean up _patched disk cache tmp files and enforce total size cap (LRU by atime/mtime).
+    const pdir = turboPatchedDir();
+    try {
+        if (fs.existsSync(pdir)) {
+            const pEntries = fs.readdirSync(pdir, { withFileTypes: true });
+            const pFiles = [];
+            let pTotal = 0;
+            for (let i = 0; i < pEntries.length; i++) {
+                const ent = pEntries[i];
+                if (!ent.isFile()) continue;
+                const full = path.join(pdir, ent.name);
+                if (ent.name.indexOf('.tmp.') >= 0) {
+                    try { fs.unlinkSync(full); } catch (_) {}
+                    continue;
+                }
+                if (ent.name.endsWith('.swf')) {
+                    try {
+                        const st = fs.statSync(full);
+                        pFiles.push({ full: full, size: st.size, ts: Math.max(st.atimeMs || 0, st.mtimeMs || 0) });
+                        pTotal += st.size;
+                    } catch (_) {}
+                }
+            }
+            if (pTotal > TURBO_PATCHED_DISK_MAX_TOTAL) {
+                pFiles.sort((a, b) => a.ts - b.ts);
+                for (let i = 0; i < pFiles.length && pTotal > TURBO_PATCHED_DISK_MAX_TOTAL; i++) {
+                    try {
+                        fs.unlinkSync(pFiles[i].full);
+                        pTotal -= pFiles[i].size;
+                    } catch (_) {}
+                }
+            }
+        }
+    } catch (_) {}
 }
 
 function turboMimeFor(filePath) {

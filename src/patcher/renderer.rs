@@ -5,6 +5,7 @@ pub struct RendererPatchStats {
     pub self_profile_cached: bool,
     pub friends_cached: bool,
     pub vk_friends_token: bool,
+    pub wmode_opaque: bool,
 }
 
 pub fn patch_renderer_bundle(src: &str, opts: &PatchOptions) -> (String, RendererPatchStats) {
@@ -14,10 +15,17 @@ pub fn patch_renderer_bundle(src: &str, opts: &PatchOptions) -> (String, Rendere
         self_profile_cached: false,
         friends_cached: false,
         vk_friends_token: false,
+        wmode_opaque: false,
     };
 
-    // Note: wmode is intentionally left as "transparent". Switching to "direct" triggers
-    // a severe Chromium 85 / Pepper Flash 32 gpu-process memory leak (~3+ GB on scrolling scenes).
+    // Note: wmode defaults to "transparent". Switching to "opaque" is opt-in via Dev menu (--dev-wmode-opaque).
+    if opts.dev_wmode_opaque {
+        let old_wmode = "allownetworking:\"all\",wmode:\"transparent\"";
+        if out.contains(old_wmode) {
+            out = out.replace(old_wmode, "allownetworking:\"all\",wmode:\"opaque\"");
+            stats.wmode_opaque = true;
+        }
+    }
 
     // 1) Silence low-level Flash TGC.log() calls (saves IPC + disk writes; keep warn/error).
     let log_es2015 = "logFromFlash(t,e){t<2?console.log(e):t<3?console.warn(e):console.error(e)}";

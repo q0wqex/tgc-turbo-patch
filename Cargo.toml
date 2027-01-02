@@ -1,6 +1,6 @@
 [package]
 name = "tgc-patch"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 license = "MIT"
 description = "Cross-platform performance optimizations and bug fixes for Tortuga Game Club (SSD cache v2, AVM2 mms.cfg tuning, auto-priority, slim ASAR, VK friends fix, zero-dep TUI)"

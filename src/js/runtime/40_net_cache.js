@@ -114,6 +114,66 @@ function turboSetContentLengthHeader(headers, len) {
     return out;
 }
 
+function turboServePatchedDisk(patchedPath, entry, safeCb, onMiss, opts) {
+    if (!TURBO_SWF_DISK_CACHE || !patchedPath) {
+        onMiss();
+        return;
+    }
+    fs.stat(patchedPath, (err, st) => {
+        if (err || !st || !(st.size > 0)) {
+            onMiss();
+            return;
+        }
+        if (opts && opts.needBridge && TURBO_BRIDGE && turboBridgeGetPort(false) > 0) {
+            fs.readFile(patchedPath, (rerr, buf) => {
+                if (rerr || !buf || buf.length !== st.size) {
+                    onMiss();
+                    return;
+                }
+                turboStats.patchedDiskHits += 1;
+                if (opts.logTag) {
+                    log.info('[tgc-patch][patched-cache] HIT ' + opts.logTag + ' ' + entry.rel + ' (' + Math.round(buf.length / 1024) + ' KB)');
+                }
+                turboBridgeTransformSwf(buf, entry.rel, (outBuf) => {
+                    const mem = new PassThrough();
+                    mem.end(outBuf);
+                    safeCb({
+                        statusCode: 200,
+                        headers: {
+                            'content-type': turboMimeFor(entry.file),
+                            'content-length': String(outBuf.length),
+                            'access-control-allow-origin': '*'
+                        },
+                        data: mem
+                    });
+                });
+            });
+            return;
+        }
+        const stream = fs.createReadStream(patchedPath, { highWaterMark: turboHwmFor(st.size) });
+        let opened = false;
+        stream.once('open', () => {
+            opened = true;
+            turboStats.patchedDiskHits += 1;
+            if (opts && opts.logTag) {
+                log.info('[tgc-patch][patched-cache] HIT ' + opts.logTag + ' ' + entry.rel + ' (' + Math.round(st.size / 1024) + ' KB)');
+            }
+            safeCb({
+                statusCode: 200,
+                headers: {
+                    'content-type': turboMimeFor(entry.file),
+                    'content-length': String(st.size),
+                    'access-control-allow-origin': '*'
+                },
+                data: stream
+            });
+        });
+        stream.once('error', () => {
+            if (!opened) onMiss();
+        });
+    });
+}
+
 function turboServeFromDisk(entry, size, safeCb, urlStr, reqHeaders) {
     if (turboIsVipDroneEntry(entry)) {
         const cached = turboLiteDroneCache.get(entry.file);
@@ -132,96 +192,112 @@ function turboServeFromDisk(entry, size, safeCb, urlStr, reqHeaders) {
             });
             return;
         }
-        fs.readFile(entry.file, (err, rawBuf) => {
-            if (err || rawBuf.length !== size) {
-                if (urlStr) {
-                    turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
-                } else {
-                    turboRamDrop(entry.file);
-                    turboLiteDroneCache.delete(entry.file);
-                    if (turboCacheIndex) turboCacheIndex.delete(entry.file);
-                    safeCb({ error: -6 });
+        const dronePatchedPath = turboPatchedPath(entry.rel, size, turboPatchedSig('drone'));
+        turboServePatchedDisk(dronePatchedPath, entry, safeCb, () => {
+            fs.readFile(entry.file, (err, rawBuf) => {
+                if (err || rawBuf.length !== size) {
+                    if (urlStr) {
+                        turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
+                    } else {
+                        turboRamDrop(entry.file);
+                        turboLiteDroneCache.delete(entry.file);
+                        if (turboCacheIndex) turboCacheIndex.delete(entry.file);
+                        safeCb({ error: -6 });
+                    }
+                    return;
                 }
-                return;
-            }
-            const t0 = Date.now();
-            turboOptimizeVipDroneSwfAsync(rawBuf, (optBuf) => {
-                const finalBuf = optBuf || rawBuf;
-                if (optBuf) {
-                    turboLiteDroneCache.set(entry.file, { origSize: size, buf: optBuf });
-                    turboStats.liteDroneHits += 1;
-                    log.info(
-                        '[tgc-patch][lite-drones] ' + entry.rel + ' ' +
-                        Math.round(rawBuf.length / 1024) + ' KB -> ' +
-                        Math.round(optBuf.length / 1024) + ' KB (' + (Date.now() - t0) + ' ms)'
-                    );
-                } else {
-                    log.warn('[tgc-patch][lite-drones] optimization failed for ' + entry.rel + ', serving original');
-                }
-                const mem = new PassThrough();
-                mem.end(finalBuf);
-                safeCb({
-                    statusCode: 200,
-                    headers: {
-                        'content-type': turboMimeFor(entry.file),
-                        'content-length': String(finalBuf.length),
-                        'access-control-allow-origin': '*'
-                    },
-                    data: mem
-                });
-            });
-        });
-        return;
-    }
-    if (turboIsAvatarCacheCandidate(entry)) {
-        fs.readFile(entry.file, (err, rawBuf) => {
-            if (err || rawBuf.length !== size) {
-                if (urlStr) {
-                    turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
-                } else {
-                    turboRamDrop(entry.file);
-                    if (turboCacheIndex) turboCacheIndex.delete(entry.file);
-                    safeCb({ error: -6 });
-                }
-                return;
-            }
-            const t0 = Date.now();
-            turboFixAvatarCacheAsync(rawBuf, (res) => {
-                const finalBuf = res ? res.buf : rawBuf;
-                if (res) {
-                    if (res.newLimit > 0) turboStats.avatarCacheHits += 1;
-                    if (res.mutedNotifs > 0) turboStats.notifsMuted += res.mutedNotifs;
-                    if (res.editableTransfer > 0) turboStats.editableTransferHits += 1;
-                    log.info(
-                        '[tgc-patch][pnz-city] ' + entry.rel +
-                        (res.newLimit > 0 ? ' maxSkeletons ' + res.origLimit + ' -> ' + res.newLimit : '') +
-                        (res.mutedNotifs > 0 ? ' mutedNotifs=' + res.mutedNotifs : '') +
-                        (res.editableTransfer > 0 ? ' editableTransfer=1' : '') +
-                        ' (' + (Date.now() - t0) + ' ms)'
-                    );
-                } else {
-                    turboStats.disk += 1;
-                }
-                turboBridgeTransformSwf(finalBuf, entry.rel, (outBuf) => {
+                const t0 = Date.now();
+                turboOptimizeVipDroneSwfAsync(rawBuf, (optBuf) => {
+                    const finalBuf = optBuf || rawBuf;
+                    if (optBuf) {
+                        turboLiteDroneCache.set(entry.file, { origSize: size, buf: optBuf });
+                        turboPatchedWriteAsync(dronePatchedPath, optBuf);
+                        turboStats.liteDroneHits += 1;
+                        log.info(
+                            '[tgc-patch][lite-drones] ' + entry.rel + ' ' +
+                            Math.round(rawBuf.length / 1024) + ' KB -> ' +
+                            Math.round(optBuf.length / 1024) + ' KB (' + (Date.now() - t0) + ' ms)'
+                        );
+                    } else {
+                        log.warn('[tgc-patch][lite-drones] optimization failed for ' + entry.rel + ', serving original');
+                    }
                     const mem = new PassThrough();
-                    mem.end(outBuf);
+                    mem.end(finalBuf);
                     safeCb({
                         statusCode: 200,
                         headers: {
                             'content-type': turboMimeFor(entry.file),
-                            'content-length': String(outBuf.length),
+                            'content-length': String(finalBuf.length),
                             'access-control-allow-origin': '*'
                         },
                         data: mem
                     });
                 });
             });
-        });
+        }, { logTag: 'lite-drones' });
+        return;
+    }
+    if (turboIsAvatarCacheCandidate(entry)) {
+        const pnzPatchedPath = turboPatchedPath(entry.rel, size, turboPatchedSig('pnz'));
+        turboServePatchedDisk(pnzPatchedPath, entry, safeCb, () => {
+            fs.readFile(entry.file, (err, rawBuf) => {
+                if (err || rawBuf.length !== size) {
+                    if (urlStr) {
+                        turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
+                    } else {
+                        turboRamDrop(entry.file);
+                        if (turboCacheIndex) turboCacheIndex.delete(entry.file);
+                        safeCb({ error: -6 });
+                    }
+                    return;
+                }
+                const t0 = Date.now();
+                turboFixAvatarCacheAsync(rawBuf, (res) => {
+                    const finalBuf = res ? res.buf : rawBuf;
+                    if (res) {
+                        if (res.newLimit > 0) turboStats.avatarCacheHits += 1;
+                        if (res.waterRipple > 0) turboStats.waterRippleHits += 1;
+                        if (res.mutedNotifs > 0) turboStats.notifsMuted += res.mutedNotifs;
+                        if (res.editableTransfer > 0) turboStats.editableTransferHits += 1;
+                        turboPatchedWriteAsync(pnzPatchedPath, res.buf);
+                        log.info(
+                            '[tgc-patch][pnz-city] ' + entry.rel +
+                            (res.newLimit > 0 ? ' maxSkeletons ' + res.origLimit + ' -> ' + res.newLimit : '') +
+                            (res.furnNewLimit > 0 ? ' furnitureCache ' + res.furnOrigLimit + ' -> ' + res.furnNewLimit : '') +
+                            (res.iconNewLimit > 0 ? ' iconCache ' + res.iconOrigLimit + ' -> ' + res.iconNewLimit : '') +
+                            (res.worldGc > 0 ? ' worldGc=1' : '') +
+                            (res.maxLagClamp > 0 ? ' maxLagClamp=1' : '') +
+                            (res.waterRipple > 0 ? ' waterRipple=1' : '') +
+                            (res.mutedNotifs > 0 ? ' mutedNotifs=' + res.mutedNotifs : '') +
+                            (res.editableTransfer > 0 ? ' editableTransfer=1' : '') +
+                            ' (' + (Date.now() - t0) + ' ms)'
+                        );
+                    } else {
+                        turboStats.disk += 1;
+                    }
+                    turboBridgeTransformSwf(finalBuf, entry.rel, (outBuf) => {
+                        const mem = new PassThrough();
+                        mem.end(outBuf);
+                        safeCb({
+                            statusCode: 200,
+                            headers: {
+                                'content-type': turboMimeFor(entry.file),
+                                'content-length': String(outBuf.length),
+                                'access-control-allow-origin': '*'
+                            },
+                            data: mem
+                        });
+                    });
+                });
+            });
+        }, { needBridge: true, logTag: 'pnz-city' });
         return;
     }
     if (turboIsTimerFixCandidate(entry)) {
         const meta = turboMeta[entry.rel];
-        if (!meta || meta.ts !== size || meta.tv !== TURBO_SWF_SANITIZE_VER || meta.tf !== 0) {
+        const canStripRoot = turboIsRootStripCandidate(entry);
+        const slb = TURBO_STRIP_LAYER_BLEND ? 1 : 0;
+        if (!meta || meta.ts !== size || meta.tv !== TURBO_SWF_SANITIZE_VER || meta.slb !== slb || meta.tf !== 0) {
             const cached = turboTimerFixCache.get(entry.file);
             if (cached && cached.origSize === size) {
                 turboTimerFixCache.delete(entry.file);
@@ -244,69 +320,76 @@ function turboServeFromDisk(entry, size, safeCb, urlStr, reqHeaders) {
                 });
                 return;
             }
-            fs.readFile(entry.file, (err, rawBuf) => {
-                if (err || rawBuf.length !== size) {
-                    if (urlStr) {
-                        turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
-                    } else {
-                        turboRamDrop(entry.file);
-                        turboTimerFixCacheDrop(entry.file);
-                        if (turboCacheIndex) turboCacheIndex.delete(entry.file);
-                        safeCb({ error: -6 });
-                    }
-                    return;
-                }
-                const t0 = Date.now();
-                const canStripRoot = turboIsRootStripCandidate(entry);
-                turboFixSwfTimersAsync(rawBuf, canStripRoot, (res) => {
-                    const prev = turboMeta[entry.rel] || {};
-                    turboMeta[entry.rel] = Object.assign({}, prev, { ts: size, tf: res ? 1 : 0, tv: TURBO_SWF_SANITIZE_VER });
-                    turboMarkMetaDirty();
-                    if (res) {
-                        const hasTimers = res.closures > 0 || res.forks > 0;
-                        turboTimerFixCachePut(entry.file, size, res.buf, { hasTimers: hasTimers, rootPlaces: res.rootPlaces });
-                        if (hasTimers) turboStats.timerFixHits += 1;
-                        if (res.rootPlaces > 0 || res.rootFramesCollapsed > 0) {
-                            turboStats.rootStripHits += 1;
-                            turboStats.rootPlacesRemoved += res.rootPlaces;
+            const swfPatchedPath = (TURBO_SWF_DISK_CACHE && size >= TURBO_PATCHED_DISK_MIN_ORIG)
+                ? turboPatchedPath(entry.rel, size, turboPatchedSig('swf', canStripRoot))
+                : null;
+            turboServePatchedDisk(swfPatchedPath, entry, safeCb, () => {
+                fs.readFile(entry.file, (err, rawBuf) => {
+                    if (err || rawBuf.length !== size) {
+                        if (urlStr) {
+                            turboFallbackToNetwork(entry, urlStr, reqHeaders, safeCb);
+                        } else {
+                            turboRamDrop(entry.file);
+                            turboTimerFixCacheDrop(entry.file);
+                            if (turboCacheIndex) turboCacheIndex.delete(entry.file);
+                            safeCb({ error: -6 });
                         }
-                        if (hasTimers || res.rootFramesCollapsed > 0) {
-                            log.info(
-                                '[tgc-patch][fix-timers] ' + entry.rel +
-                                ' closures=' + res.closures +
-                                ' forks=' + res.forks +
-                                ' rootPlaces=' + res.rootPlaces +
-                                ' framesCollapsed=' + res.rootFramesCollapsed +
-                                ' (' + (Date.now() - t0) + ' ms)'
-                            );
+                        return;
+                    }
+                    const t0 = Date.now();
+                    turboFixSwfTimersAsync(rawBuf, canStripRoot, TURBO_STRIP_LAYER_BLEND, (res) => {
+                        const prev = turboMeta[entry.rel] || {};
+                        turboMeta[entry.rel] = Object.assign({}, prev, { ts: size, tf: res ? 1 : 0, tv: TURBO_SWF_SANITIZE_VER, slb: slb });
+                        turboMarkMetaDirty();
+                        if (res) {
+                            const hasTimers = res.closures > 0 || res.forks > 0;
+                            turboTimerFixCachePut(entry.file, size, res.buf, { hasTimers: hasTimers, rootPlaces: res.rootPlaces });
+                            if (swfPatchedPath) turboPatchedWriteAsync(swfPatchedPath, res.buf);
+                            if (hasTimers) turboStats.timerFixHits += 1;
+                            if (res.layerBlendsRemoved > 0) turboStats.layerBlendsRemoved += res.layerBlendsRemoved;
+                            if (res.rootPlaces > 0 || res.rootFramesCollapsed > 0) {
+                                turboStats.rootStripHits += 1;
+                                turboStats.rootPlacesRemoved += res.rootPlaces;
+                            }
+                            if (hasTimers || res.rootFramesCollapsed > 0 || res.layerBlendsRemoved > 0) {
+                                log.info(
+                                    '[tgc-patch][fix-timers] ' + entry.rel +
+                                    ' closures=' + res.closures +
+                                    ' forks=' + res.forks +
+                                    ' rootPlaces=' + res.rootPlaces +
+                                    ' framesCollapsed=' + res.rootFramesCollapsed +
+                                    (res.layerBlendsRemoved > 0 ? ' layerBlends=' + res.layerBlendsRemoved : '') +
+                                    ' (' + (Date.now() - t0) + ' ms)'
+                                );
+                            }
+                            const mem = new PassThrough();
+                            mem.end(res.buf);
+                            safeCb({
+                                statusCode: 200,
+                                headers: {
+                                    'content-type': turboMimeFor(entry.file),
+                                    'content-length': String(res.buf.length),
+                                    'access-control-allow-origin': '*'
+                                },
+                                data: mem
+                            });
+                            return;
+                        }
+                        turboStats.disk += 1;
+                        if (size > 0 && size <= TURBO_RAM_MAX_FILE) {
+                            turboRamPut(entry.file, rawBuf);
                         }
                         const mem = new PassThrough();
-                        mem.end(res.buf);
+                        mem.end(rawBuf);
                         safeCb({
                             statusCode: 200,
                             headers: {
                                 'content-type': turboMimeFor(entry.file),
-                                'content-length': String(res.buf.length),
+                                'content-length': String(rawBuf.length),
                                 'access-control-allow-origin': '*'
                             },
                             data: mem
                         });
-                        return;
-                    }
-                    turboStats.disk += 1;
-                    if (size > 0 && size <= TURBO_RAM_MAX_FILE) {
-                        turboRamPut(entry.file, rawBuf);
-                    }
-                    const mem = new PassThrough();
-                    mem.end(rawBuf);
-                    safeCb({
-                        statusCode: 200,
-                        headers: {
-                            'content-type': turboMimeFor(entry.file),
-                            'content-length': String(rawBuf.length),
-                            'access-control-allow-origin': '*'
-                        },
-                        data: mem
                     });
                 });
             });
@@ -636,6 +719,15 @@ function turboRunBackgroundHead(entry, urlStr) {
                             turboRamDrop(entry.file);
                             turboLiteDroneCache.delete(entry.file);
                             turboTimerFixCacheDrop(entry.file);
+                            if (localSize > 0) {
+                                if (turboIsVipDroneEntry(entry)) {
+                                    turboPatchedDropFile(turboPatchedPath(entry.rel, localSize, turboPatchedSig('drone')));
+                                } else if (turboIsAvatarCacheCandidate(entry)) {
+                                    turboPatchedDropFile(turboPatchedPath(entry.rel, localSize, turboPatchedSig('pnz')));
+                                } else if (turboIsTimerFixCandidate(entry)) {
+                                    turboPatchedDropFile(turboPatchedPath(entry.rel, localSize, turboPatchedSig('swf', turboIsRootStripCandidate(entry))));
+                                }
+                            }
                             if (turboCacheIndex) turboCacheIndex.set(entry.file, written);
                             turboUpdateMeta(entry, headers, written);
                             turboStats.swrUpdated += 1;
@@ -747,6 +839,7 @@ function turboStreamAndCache(entry, urlStr, reqHeaders, callback, fallbackSize) 
                         turboOptimizeVipDroneSwfAsync(rawBuf, (optBuf) => {
                             if (optBuf) {
                                 turboLiteDroneCache.set(entry.file, { origSize: rawBuf.length, buf: optBuf });
+                                turboPatchedWriteAsync(turboPatchedPath(entry.rel, rawBuf.length, turboPatchedSig('drone')), optBuf);
                                 turboStats.liteDroneHits += 1;
                                 log.info(
                                     '[tgc-patch][lite-drones] ' + entry.rel + ' ' +
@@ -765,11 +858,18 @@ function turboStreamAndCache(entry, urlStr, reqHeaders, callback, fallbackSize) 
                         turboFixAvatarCacheAsync(rawBuf, (res) => {
                             if (res) {
                                 if (res.newLimit > 0) turboStats.avatarCacheHits += 1;
+                                if (res.waterRipple > 0) turboStats.waterRippleHits += 1;
                                 if (res.mutedNotifs > 0) turboStats.notifsMuted += res.mutedNotifs;
                                 if (res.editableTransfer > 0) turboStats.editableTransferHits += 1;
+                                turboPatchedWriteAsync(turboPatchedPath(entry.rel, rawBuf.length, turboPatchedSig('pnz')), res.buf);
                                 log.info(
                                     '[tgc-patch][pnz-city] ' + entry.rel +
                                     (res.newLimit > 0 ? ' maxSkeletons ' + res.origLimit + ' -> ' + res.newLimit : '') +
+                                    (res.furnNewLimit > 0 ? ' furnitureCache ' + res.furnOrigLimit + ' -> ' + res.furnNewLimit : '') +
+                                    (res.iconNewLimit > 0 ? ' iconCache ' + res.iconOrigLimit + ' -> ' + res.iconNewLimit : '') +
+                                    (res.worldGc > 0 ? ' worldGc=1' : '') +
+                                    (res.maxLagClamp > 0 ? ' maxLagClamp=1' : '') +
+                                    (res.waterRipple > 0 ? ' waterRipple=1' : '') +
                                     (res.mutedNotifs > 0 ? ' mutedNotifs=' + res.mutedNotifs : '') +
                                     (res.editableTransfer > 0 ? ' editableTransfer=1' : '') +
                                     ' (' + (Date.now() - t0) + ' ms)'
@@ -783,25 +883,31 @@ function turboStreamAndCache(entry, urlStr, reqHeaders, callback, fallbackSize) 
                     }
                     if (transformMode === 'timers') {
                         const canStripRoot = turboIsRootStripCandidate(entry);
-                        turboFixSwfTimersAsync(rawBuf, canStripRoot, (res) => {
+                        const slb = TURBO_STRIP_LAYER_BLEND ? 1 : 0;
+                        turboFixSwfTimersAsync(rawBuf, canStripRoot, TURBO_STRIP_LAYER_BLEND, (res) => {
                             const prev = turboMeta[entry.rel] || {};
-                            turboMeta[entry.rel] = Object.assign({}, prev, { ts: rawBuf.length, tf: res ? 1 : 0, tv: TURBO_SWF_SANITIZE_VER });
+                            turboMeta[entry.rel] = Object.assign({}, prev, { ts: rawBuf.length, tf: res ? 1 : 0, tv: TURBO_SWF_SANITIZE_VER, slb: slb });
                             turboMarkMetaDirty();
                             if (res) {
                                 const hasTimers = res.closures > 0 || res.forks > 0;
                                 turboTimerFixCachePut(entry.file, rawBuf.length, res.buf, { hasTimers: hasTimers, rootPlaces: res.rootPlaces });
+                                if (TURBO_SWF_DISK_CACHE && rawBuf.length >= TURBO_PATCHED_DISK_MIN_ORIG) {
+                                    turboPatchedWriteAsync(turboPatchedPath(entry.rel, rawBuf.length, turboPatchedSig('swf', canStripRoot)), res.buf);
+                                }
                                 if (hasTimers) turboStats.timerFixHits += 1;
+                                if (res.layerBlendsRemoved > 0) turboStats.layerBlendsRemoved += res.layerBlendsRemoved;
                                 if (res.rootPlaces > 0 || res.rootFramesCollapsed > 0) {
                                     turboStats.rootStripHits += 1;
                                     turboStats.rootPlacesRemoved += res.rootPlaces;
                                 }
-                                if (hasTimers || res.rootFramesCollapsed > 0) {
+                                if (hasTimers || res.rootFramesCollapsed > 0 || res.layerBlendsRemoved > 0) {
                                     log.info(
                                         '[tgc-patch][fix-timers] ' + entry.rel +
                                         ' closures=' + res.closures +
                                         ' forks=' + res.forks +
                                         ' rootPlaces=' + res.rootPlaces +
                                         ' framesCollapsed=' + res.rootFramesCollapsed +
+                                        (res.layerBlendsRemoved > 0 ? ' layerBlends=' + res.layerBlendsRemoved : '') +
                                         ' (' + (Date.now() - t0) + ' ms)'
                                     );
                                 }

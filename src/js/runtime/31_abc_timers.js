@@ -181,11 +181,56 @@ function turboPatchAbcTimers(abc) {
     parts.push(abc.slice(cur));
     return { buf: Buffer.concat(parts), closuresFixed: closuresFixed, forksFixed: forksFixed };
 }
-function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
+function turboStripLayerBlendInSprite(tb) {
+    let sp = 4;
+    let count = 0;
+    const subParts = [];
+    let modified = false;
+    while (sp + 2 <= tb.length) {
+        const subStart = sp;
+        const sth = tb.readUInt16LE(sp);
+        sp += 2;
+        const stc = sth >> 6;
+        let stl = sth & 0x3f;
+        if (stl === 0x3f) {
+            if (sp + 4 > tb.length) return null;
+            stl = tb.readUInt32LE(sp);
+            sp += 4;
+        }
+        if (sp + stl > tb.length) return null;
+        const stb = tb.slice(sp, sp + stl);
+        sp += stl;
+
+        if (stc === 70 && stl >= 5 && stb[1] === 0x02 && !(stb[0] & 0x80) && stb[stl - 1] === 2) {
+            if (!modified) {
+                modified = true;
+                subParts.push(tb.slice(0, subStart));
+            }
+            const p2 = Buffer.allocUnsafe(stl - 2);
+            p2[0] = stb[0];
+            stb.copy(p2, 1, 2, stl - 1);
+            const enc = turboEncodeSwfTag(26, p2);
+            subParts.push(enc[0], enc[1]);
+            count += 1;
+            continue;
+        }
+        if (modified) {
+            subParts.push(tb.slice(subStart, sp));
+        }
+        if (stc === 0) break;
+    }
+    if (!modified) return null;
+    if (sp < tb.length) subParts.push(tb.slice(sp));
+    return { payload: Buffer.concat(subParts), count: count };
+}
+
+function turboFixSwfTimersFromBody(body, ver, canStripRoot, stripLayerBlend) {
     try {
         if (!body || body.length < 12) return null;
         const hasTimerStrings = body.indexOf('setTimeout') >= 0 || body.indexOf('setInterval') >= 0;
-        if (!hasTimerStrings && !canStripRoot) return null;
+        const doTimers = TURBO_FIX_SWF_TIMERS && hasTimerStrings;
+        const doLayerBlend = !!stripLayerBlend;
+        if (!doTimers && !canStripRoot && !doLayerBlend) return null;
         const nbits = body[0] >> 3;
         const hdrEnd = ((5 + 4 * nbits + 7) >> 3) + 4;
         if (hdrEnd > body.length) return null;
@@ -238,7 +283,7 @@ function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
                 }
             }
             doStripRoot = !!(rootDisplayTags > 0 && hasExportedSym && !hasDocClass && !hasRootScript);
-            if (!doStripRoot && !hasTimerStrings) return null;
+            if (!doStripRoot && !doTimers && !doLayerBlend) return null;
         }
 
         const hdrBuf = Buffer.from(body.slice(0, hdrEnd));
@@ -250,6 +295,7 @@ function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
         let totalForks = 0;
         let rootPlacesRemoved = 0;
         let rootFramesCollapsed = 0;
+        let layerBlendsRemoved = 0;
         let seenShowFrames = 0;
         const outParts = [hdrBuf];
 
@@ -279,7 +325,25 @@ function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
                     continue;
                 }
             }
-            if (hasTimerStrings && tc === 82 && tl > 5) {
+            if (doLayerBlend && tc === 39 && tl >= 4) {
+                const sr = turboStripLayerBlendInSprite(tb);
+                if (sr) {
+                    const enc = turboEncodeSwfTag(39, sr.payload);
+                    outParts.push(enc[0], enc[1]);
+                    layerBlendsRemoved += sr.count;
+                    continue;
+                }
+            }
+            if (doLayerBlend && !doStripRoot && tc === 70 && tl >= 5 && tb[1] === 0x02 && !(tb[0] & 0x80) && tb[tl - 1] === 2) {
+                const p2 = Buffer.allocUnsafe(tl - 2);
+                p2[0] = tb[0];
+                tb.copy(p2, 1, 2, tl - 1);
+                const enc = turboEncodeSwfTag(26, p2);
+                outParts.push(enc[0], enc[1]);
+                layerBlendsRemoved += 1;
+                continue;
+            }
+            if (doTimers && tc === 82 && tl > 5) {
                 const nul = tb.indexOf(0, 4);
                 if (nul > 0 && nul + 1 < tb.length) {
                     const abc = tb.slice(nul + 1);
@@ -297,7 +361,13 @@ function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
             outParts.push(body.slice(tagStart, pos));
             if (tc === 0) break;
         }
-        if (totalClosures === 0 && totalForks === 0 && rootPlacesRemoved === 0 && rootFramesCollapsed === 0) {
+        if (
+            totalClosures === 0 &&
+            totalForks === 0 &&
+            rootPlacesRemoved === 0 &&
+            rootFramesCollapsed === 0 &&
+            layerBlendsRemoved === 0
+        ) {
             return null;
         }
 
@@ -311,29 +381,34 @@ function turboFixSwfTimersFromBody(body, ver, canStripRoot) {
             closures: totalClosures,
             forks: totalForks,
             rootPlaces: rootPlacesRemoved,
-            rootFramesCollapsed: rootFramesCollapsed
+            rootFramesCollapsed: rootFramesCollapsed,
+            layerBlendsRemoved: layerBlendsRemoved
         };
     } catch (_) {
         return null;
     }
 }
 
-function turboFixSwfTimers(rawBuf, canStripRoot) {
+function turboFixSwfTimers(rawBuf, canStripRoot, stripLayerBlend) {
     try {
         if (!turboZlib || !rawBuf || rawBuf.length < 16) return null;
         const sig = rawBuf.toString('ascii', 0, 3);
         const ver = rawBuf[3];
         if (ver < 8 || (sig !== 'CWS' && sig !== 'FWS')) return null;
         const body = sig === 'CWS' ? turboZlib.inflateSync(rawBuf.slice(8)) : rawBuf.slice(8);
-        return turboFixSwfTimersFromBody(body, ver, canStripRoot);
+        return turboFixSwfTimersFromBody(body, ver, canStripRoot, stripLayerBlend);
     } catch (_) {
         return null;
     }
 }
 
-function turboFixSwfTimersAsync(rawBuf, canStripRoot, cb) {
+function turboFixSwfTimersAsync(rawBuf, canStripRoot, stripLayerBlend, cb) {
+    if (typeof stripLayerBlend === 'function') {
+        cb = stripLayerBlend;
+        stripLayerBlend = false;
+    }
     turboInflateSwfBodyAsync(rawBuf, (body, ver) => {
-        cb(body ? turboFixSwfTimersFromBody(body, ver, canStripRoot) : null);
+        cb(body ? turboFixSwfTimersFromBody(body, ver, canStripRoot, stripLayerBlend) : null);
     });
 }
 

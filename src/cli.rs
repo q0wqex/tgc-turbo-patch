@@ -46,7 +46,10 @@ pub fn print_help() {
     println!("  Developer (TUI: press ` or ё to open the Dev tab):");
     println!("  --dev-skip=ID1,ID2     Skip patch stages (mms,gpu-pref,gpu-switches,cache-v2,ipc,updater-js,bigbrother,");
     println!("                         http-service,logger,index-html,renderer-log,renderer-selfprofile,renderer-friends,");
-    println!("                         breakpad-logging,gpu-raster,gpu-occlusion)");
+    println!("                         breakpad-logging,gpu-raster,gpu-occlusion,swf-disk-cache,abc-mem-caches,");
+    println!("                         abc-world-gc,abc-world-lag,abc-no-water-ripple)");
+    println!("  --dev-strip-layer-blend Strip PlaceObject3 blendMode=layer in /swf/ (experimental)");
+    println!("  --dev-wmode-opaque     Use wmode=opaque instead of transparent (experimental)");
     println!("  --dev-mms-drop=K1,K2   Omit these mms.cfg keys (e.g. CacheSizeBindings,CacheSizeMetadata,AS3OSR)");
     println!("  --dev-mms-set=K=V      Add/override an mms.cfg line (repeatable), e.g. GCOption=-memlimit=1500");
     println!("  --no-hide-launcher     Keep launcher window visible during gameplay");
@@ -240,6 +243,22 @@ pub fn parse_args(args: &[String]) -> CliRequest {
                 req.opts.bridge = false;
                 req.patch_flag_seen = true;
             }
+            "dev-strip-layer-blend" => {
+                req.opts.dev_strip_layer_blend = true;
+                req.patch_flag_seen = true;
+            }
+            "no-dev-strip-layer-blend" => {
+                req.opts.dev_strip_layer_blend = false;
+                req.patch_flag_seen = true;
+            }
+            "dev-wmode-opaque" => {
+                req.opts.dev_wmode_opaque = true;
+                req.patch_flag_seen = true;
+            }
+            "no-dev-wmode-opaque" => {
+                req.opts.dev_wmode_opaque = false;
+                req.patch_flag_seen = true;
+            }
             // Legacy opt-in aliases (kept for backwards compatibility)
             "slim" => {
                 req.opts.slim = true;
@@ -396,10 +415,28 @@ mod tests {
         ]));
         assert!(r2.opts.mute_notifs.is_empty());
 
-        let r3 = parse_args(&s(&["tgc-patch", "--mute-notifs", "login,rate_limit"]));
+        let r3 = parse_args(&s(&[
+            "tgc-patch",
+            "--mute-notifs",
+            "login,rate_limit",
+            "--dev-strip-layer-blend",
+            "--dev-wmode-opaque",
+        ]));
         assert!(r3.opts.mute_notifs.contains("login"));
         assert!(r3.opts.mute_notifs.contains("rate_limit"));
         assert_eq!(r3.opts.mute_notifs.len(), 2);
+        assert!(r3.opts.dev_strip_layer_blend);
+        assert!(r3.opts.dev_wmode_opaque);
+
+        let r4 = parse_args(&s(&[
+            "tgc-patch",
+            "--dev-strip-layer-blend",
+            "--no-dev-strip-layer-blend",
+            "--dev-wmode-opaque",
+            "--no-dev-wmode-opaque",
+        ]));
+        assert!(!r4.opts.dev_strip_layer_blend);
+        assert!(!r4.opts.dev_wmode_opaque);
     }
 
     #[test]

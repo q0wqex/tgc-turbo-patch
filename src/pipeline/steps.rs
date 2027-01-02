@@ -414,6 +414,7 @@ impl PatchStep for RendererBundlesStep {
                     || st.self_profile_cached
                     || st.friends_cached
                     || st.vk_friends_token
+                    || st.wmode_opaque
                 {
                     ctx.overrides
                         .push((bundle_path.clone(), patched.into_bytes()));
@@ -429,6 +430,9 @@ impl PatchStep for RendererBundlesStep {
                     }
                     if st.vk_friends_token {
                         tags.push("vk dual-token friends".to_string());
+                    }
+                    if st.wmode_opaque {
+                        tags.push("wmode=opaque".to_string());
                     }
                     lines.push(format!("[OK] Patched {bundle_path} ({})", tags.join(", ")));
                 }

@@ -1,8 +1,10 @@
-function turboPatchAbcEditableTransfer(abc) {
+function turboPatchAbcEditableTransfer(abc, preParsed) {
     if (!abc || abc.length < 32) return null;
     if (abc.indexOf('TransferResourceNumericStepperBg@ui') < 0) return null;
     try {
-        const parsed = turboParseAbc(abc, { parseInstanceTraits: true });
+        const parsed = (preParsed && preParsed.instances && (preParsed.instances.length === 0 || preParsed.instances[0].traits))
+            ? preParsed
+            : turboParseAbc(abc, { parseInstanceTraits: true });
         if (!parsed) return null;
         const {
             strs, mns, instances,

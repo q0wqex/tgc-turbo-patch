@@ -148,7 +148,7 @@ function turboBuildMuteNotifKeySet() {
     return keys;
 }
 
-function turboPatchAbcHideInfoNotifs(abc) {
+function turboPatchAbcHideInfoNotifs(abc, preParsed) {
     if (!abc || abc.length < 32 || TURBO_MUTE_NOTIFS.size === 0) return null;
     if (abc.indexOf('buddyOnlineTitle') < 0 || abc.indexOf('buddyOnlineMessage') < 0) return null;
     const muteKeySet = turboBuildMuteNotifKeySet();
@@ -175,7 +175,9 @@ function turboPatchAbcHideInfoNotifs(abc) {
     const wantQueueFilter = muteFriendHelp || muteInviteResult || wantClassFilter;
     if (muteKeySet.size === 0 && !muteRequestSent && !muteRateLimit && !wantQueueFilter) return null;
     try {
-        const parsed = turboParseAbc(abc, { parseInstanceTraits: wantClassFilter });
+        const parsed = (preParsed && (!wantClassFilter || (preParsed.instances && (preParsed.instances.length === 0 || preParsed.instances[0].traits))))
+            ? preParsed
+            : turboParseAbc(abc, { parseInstanceTraits: wantClassFilter });
         if (!parsed) return null;
         const { strs, mns, instances, bodies } = parsed;
 

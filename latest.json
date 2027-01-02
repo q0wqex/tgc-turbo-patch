@@ -1,0 +1,8 @@
+{
+  "tag": "v0.5.3",
+  "version": "0.5.3",
+  "assets": {
+    "tgc-patch-windows.exe": { "sha256": "cd3d798fd92c624a35bea5658563e9a2af7b8cfb7d8796a87123b0f3f9452f3c" },
+    "tgc-patch-macos": { "sha256": "e4cd9695d802a06dcaf629295d9f1fe8ea109dc301604e9b449c26afe7e4fd0e" }
+  }
+}
